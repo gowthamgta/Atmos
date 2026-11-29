@@ -60,7 +60,7 @@ export class FieldLoaderService {
    * place card reads in the background as 'low', so on a slow connection the map comes first. A picture already on its way keeps the
    * priority it was first asked for with.
    */
-  get(varId: string, stepHour: number, priority: 'auto' | 'low' = 'auto'): Promise<ImageBitmap> {
+  get(varId: string, stepHour: number, priority: 'high' | 'auto' | 'low' = 'auto'): Promise<ImageBitmap> {
     const manifest = this.catalog.manifest();
     if (!manifest) return Promise.reject(new Error('forecast manifest not loaded'));
     const run = manifest.run;
@@ -102,7 +102,7 @@ export class FieldLoaderService {
    * has no 800 hPa) came out as a picture with no data in any cell. That level is worked out from the levels either side instead, as
    * when the manifest has none, and remembered, so the rest of the run's pictures of it do not ask for the empty ones.
    */
-  private async fetchField(manifest: ForecastManifest, varId: string, stepHour: number, priority: 'auto' | 'low'): Promise<ImageBitmap> {
+  private async fetchField(manifest: ForecastManifest, varId: string, stepHour: number, priority: 'high' | 'auto' | 'low'): Promise<ImageBitmap> {
     const bitmap = await this.fetchBitmap(this.catalog.fieldUrl(varId, stepHour, manifest.run, manifest.build), priority);
     const near = levelNeighbours(varId);
     const info = manifest.vars[varId];
@@ -114,7 +114,7 @@ export class FieldLoaderService {
   }
 
   /** Interpolates an 800 hPa (from 850 & 700 hPa) or 600 hPa (from 700 & 500 hPa) field bitmap linearly in ln(p). */
-  private async interpolateLevelBitmap(manifest: ForecastManifest, varId: string, stepHour: number, priority: 'auto' | 'low'): Promise<ImageBitmap> {
+  private async interpolateLevelBitmap(manifest: ForecastManifest, varId: string, stepHour: number, priority: 'high' | 'auto' | 'low'): Promise<ImageBitmap> {
     const near = levelNeighbours(varId);
     if (!near) throw new Error(`Unsupported synthesized variable ${varId}`);
     const { belowId, aboveId, mix } = near;
@@ -132,10 +132,10 @@ export class FieldLoaderService {
    * One download, tried once more when the connection failed or timed out, or the server answered with an error of its own (a 5xx).
    * A picture that never comes leaves whatever is worked out from it on the numbers of the time or period before.
    */
-  private async download(url: string, priority: 'auto' | 'low'): Promise<Response> {
+  private async download(url: string, priority: 'high' | 'auto' | 'low'): Promise<Response> {
     const attempt = () => {
       const init: RequestInit = {};
-      if (priority === 'low') init.priority = 'low';
+      if (priority === 'low' || priority === 'high') init.priority = priority;
       if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') init.signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
       return fetch(url, init);
     };
@@ -149,7 +149,7 @@ export class FieldLoaderService {
     return attempt();
   }
 
-  private async fetchBitmap(url: string, priority: 'auto' | 'low'): Promise<ImageBitmap> {
+  private async fetchBitmap(url: string, priority: 'high' | 'auto' | 'low'): Promise<ImageBitmap> {
     const res = await this.download(url, priority);
     if (!res.ok) {
       // A 404 usually means a newer run replaced this one; re-read latest.json so the next call recovers.

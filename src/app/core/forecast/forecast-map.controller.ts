@@ -62,6 +62,7 @@ export class ForecastMapController {
   private isobarToken = 0;
   private isobarTimer: ReturnType<typeof setTimeout> | null = null;
   private lastIsobarUpdate = 0;
+  private readonly rainRangeCache = new Map<string, ImageBitmap>();
 
   private cycloneLoadedAt = 0;
   private cycloneLoading = false;
@@ -300,7 +301,7 @@ export class ForecastMapController {
       applyBitmaps(cached);
       return;
     }
-    void Promise.all(varIds.flatMap(v => [this.loader.get(v, hA), this.loader.get(v, hB)]))
+    void Promise.all(varIds.flatMap(v => [this.loader.get(v, hA, 'high'), this.loader.get(v, hB, 'high')]))
       .then(bitmaps => {
         if (my !== this.token || !this.layer) return; // a newer selection replaced this one
         applyBitmaps(bitmaps);
@@ -361,7 +362,7 @@ export class ForecastMapController {
     const key = `${manifest.model}/${manifest.run}/${steps.join(',')}`;
     if (key === this.prefetchedFor) return;
     this.prefetchedFor = key;
-    const varIds = [...new Set(FORECAST_LAYERS.filter(l => l.id !== 'raintot' && (l.id !== 'extreme' || manifest.vars['extreme'])).flatMap(l => (l.varId2 ? [l.varId, l.varId2] : [l.varId])))]
+    const varIds = [...new Set(FORECAST_LAYERS.filter(l => (l.id !== 'extreme' || manifest.vars['extreme'])).flatMap(l => (l.varId2 ? [l.varId, l.varId2] : [l.varId])))]
       .filter(v => manifest.vars[v]);
     const idle = (cb: () => void) => {
       const ric = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
@@ -380,7 +381,7 @@ export class ForecastMapController {
 
   /** The rain between the two chosen times: the running total at the end minus the one at the start, each blended between its two steps. */
   private updateRainRange(layer: ScalarFieldLayer, def: ForecastLayerDef, manifest: ForecastManifest, start: number | null, end: number | null, my: number): Promise<void> {
-    return this.renderRainRange(layer, def, manifest, this.catalog.validTimes(), h => this.loader.get('raintot', h), start, end, () => my === this.token && !!this.layer);
+    return this.renderRainRange(layer, def, manifest, this.catalog.validTimes(), h => this.loader.get('raintot', h, 'high'), start, end, () => my === this.token && !!this.layer);
   }
 
   private async renderRainRange(
@@ -398,6 +399,16 @@ export class ForecastMapController {
       layer.setLayer(null);
       return;
     }
+    const rangeKey = `${manifest.model}/${manifest.run}.${manifest.build ?? ''}/raintot-range/${start}-${end}`;
+    const cachedRange = this.rainRangeCache.get(rangeKey);
+    if (cachedRange) {
+      const frame = { key: rangeKey, bitmap: cachedRange, grid: manifest.grid };
+      layer.setGrid(manifest.grid);
+      layer.setLayer(def, [info.min, info.max]);
+      layer.setFrames(frame, frame, 0);
+      performance.mark('forecast-layer-shown', { detail: def.id });
+      return;
+    }
     const minVal = info.min ?? (info as any)?.lo ?? 0;
     const maxVal = info.max ?? (info as any)?.hi ?? 100;
     const totalAt = async (t: number): Promise<Float32Array | null> => {
@@ -407,7 +418,10 @@ export class ForecastMapController {
       return blendFields(decodeFieldBitmap(bmpA, minVal, maxVal), decodeFieldBitmap(bmpB, minVal, maxVal), mix);
     };
     try {
-      const [atEnd, atStart] = await Promise.all([totalAt(end), totalAt(start)]);
+      const atStartPromise = (start !== null && start <= validTimes[0])
+        ? Promise.resolve(new Float32Array(manifest.grid.nx * manifest.grid.ny))
+        : totalAt(start);
+      const [atEnd, atStart] = await Promise.all([totalAt(end), atStartPromise]);
       if (!stillValid()) return;
       if (!atEnd || !atStart) {
         layer.setLayer(null);
@@ -415,10 +429,12 @@ export class ForecastMapController {
       }
       const bitmap = await encodeFieldBitmap(differenceField(atEnd, atStart), manifest.grid, minVal, maxVal);
       if (!stillValid()) return;
-      const frame = { key: `${manifest.model}/${manifest.run}.${manifest.build ?? ''}/raintot-range/${start}-${end}`, bitmap };
+      this.rainRangeCache.set(rangeKey, bitmap);
+      const frame = { key: rangeKey, bitmap, grid: manifest.grid };
       layer.setGrid(manifest.grid);
       layer.setLayer(def, [info.min, info.max]);
       layer.setFrames(frame, frame, 0);
+      performance.mark('forecast-layer-shown', { detail: def.id });
     } catch (err) {
       console.warn('[forecast] rain accumulation failed', err);
     }
