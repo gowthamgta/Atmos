@@ -133,15 +133,12 @@ export class MapComponent implements OnInit, OnDestroy {
     this.updateRadarMosaicOverlay(mosaic);
   });
 
-  // Reactive Effect: the 90 m relief shaded into the radar echoes (the same terrain, light and strength as the forecast colours; the Terrain relief switch)
+  // Reactive Effect: the relief shaded into radar echoes (disabled since terrain DEM tiles removed)
   private radarReliefEffect = effect(() => {
-    const data = this.terrain.data();
-    const strength = 0; // no shading on the radar echoes: the terrain is shown on the map itself (see reliefEffect)
-    this.radarService.displayed(); // the layer exists once there is a picture to show
     const layer = this.radarLayer;
     if (!layer) return;
-    layer.setTerrain(data);
-    layer.setRelief(strength);
+    layer.setTerrain(null);
+    layer.setRelief(0);
     layer.setLite(isPhone());
   });
 
@@ -504,24 +501,59 @@ export class MapComponent implements OnInit, OnDestroy {
   private radarLayer: RadarFieldLayer | null = null;
 
   private removeRadarLayer(): void {
-    if (this.map && this.radarLayer && this.map.getLayer(this.radarLayer.id)) this.map.removeLayer(this.radarLayer.id);
+    if (this.map) {
+      if (this.map.getLayer('rainviewer-radar-layer')) this.map.removeLayer('rainviewer-radar-layer');
+      if (this.map.getSource('rainviewer-radar-source')) this.map.removeSource('rainviewer-radar-source');
+      if (this.radarLayer && this.map.getLayer(this.radarLayer.id)) this.map.removeLayer(this.radarLayer.id);
+    }
     this.radarLayer = null;
   }
 
   /**
-   * The radar is drawn on the GPU from the mosaic's intensity (see RadarFieldLayer), so the layer is added when there is
-   * a picture to show and the radar is on, and removed otherwise.
+   * RainViewer global weather radar raster tile layer in MapLibre GL, with seamless timeline scrubbing.
    */
   private updateRadarMosaicOverlay(mosaic: RadarDisplayFrame | null): void {
     if (!this.map || !this.isMapLoaded()) return;
-    if (!mosaic || !this.isRadarActive) {
+    const tileUrl = this.radarService.activeTileUrl();
+    const active = this.isRadarActive && (!!tileUrl || !!mosaic);
+
+    if (!active) {
       this.removeRadarLayer();
       return;
     }
+
+    if (tileUrl) {
+      const sourceId = 'rainviewer-radar-source';
+      const layerId = 'rainviewer-radar-layer';
+      const existingSource = this.map.getSource(sourceId) as any;
+      if (!existingSource) {
+        this.map.addSource(sourceId, {
+          type: 'raster',
+          tiles: [tileUrl],
+          tileSize: 256,
+          attribution: '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>'
+        });
+        this.map.addLayer({
+          id: layerId,
+          type: 'raster',
+          source: sourceId,
+          paint: {
+            'raster-opacity': this.radarService.radarOpacity(),
+            'raster-fade-duration': 150
+          }
+        }, this.observationAnchorId());
+      } else {
+        existingSource.setTiles([tileUrl]);
+        if (this.map.getLayer(layerId)) {
+          this.map.setPaintProperty(layerId, 'raster-opacity', this.radarService.radarOpacity());
+        }
+      }
+      return;
+    }
+
     if (!this.radarLayer) {
       this.radarLayer = new RadarFieldLayer();
       this.radarLayer.setOpacity(this.radarService.radarOpacity());
-      void this.terrain.ensureLoaded().catch(() => undefined); // the relief shading needs the terrain (loaded once, shared with the forecast layers)
       // above the boundary lines (the echoes stay readable) but under the storm cones and place names
       this.map.addLayer(this.radarLayer, this.observationAnchorId());
     }

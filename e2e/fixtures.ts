@@ -15,6 +15,37 @@ const COPIED_AT = new Date('2026-10-18T16:24:00Z').toUTCString();
 
 /** Serves the saved radar pictures, answers 404 for the other radar files, and keeps live outside feeds (satellite, lightning) out. */
 async function routeData(page: Page): Promise<void> {
+  await page.route(/api\.rainviewer\.com\/public\/weather-maps\.json/, async route => {
+    const nowSec = Math.floor(TEST_NOW.getTime() / 1000);
+    const mockJson = {
+      version: '1.0.0',
+      generated: nowSec,
+      host: 'https://tilecache.rainviewer.com',
+      radar: {
+        past: [
+          { time: nowSec - 1200, path: '/v2/radar/test1' },
+          { time: nowSec - 600, path: '/v2/radar/test2' },
+          { time: nowSec, path: '/v2/radar/test3' },
+        ],
+        nowcast: [],
+      },
+    };
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(mockJson),
+      headers: { 'access-control-allow-origin': '*' },
+    });
+  });
+  await page.route(/tilecache\.rainviewer\.com/, async route => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+    return route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: png,
+      headers: { 'access-control-allow-origin': '*' },
+    });
+  });
   await page.route(/\/(imd-radar\/|api\/radar|\.netlify\/functions\/radar|Radar\/)/, async route => {
     const url = new URL(route.request().url());
     const file = (url.searchParams.get('file') ?? url.pathname.split('/').pop() ?? '').replace(/^.*\//, '');

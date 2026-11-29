@@ -116,9 +116,6 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
                     <button type="button" class="toggle" [attr.aria-pressed]="state.districtLines()" (click)="state.toggleDistrictLines()" title="Show or hide the district boundaries (country outlines stay)">
                       <app-icon name="districts" [size]="16" />Districts
                     </button>
-                    <button type="button" class="toggle" [attr.aria-pressed]="state.relief()" (click)="state.toggleRelief()" title="Shade terrain relief into the colour layer">
-                      <app-icon name="mountain" [size]="16" />Terrain relief
-                    </button>
                   </div>
                   @if (state.cyclones()) {
                     <div class="cyc-key" aria-label="Cyclone classes (IMD)">

@@ -25,6 +25,21 @@ import { MAX_SCAN_AGE_MIN, MOSAIC_KM_PER_PX, isObservationEligible, type MosaicR
 import { MARSHALL_PALMER_A, lastHourRain } from './radar-sample';
 import { MapLayerService } from './map-layer.service';
 
+export interface RainViewerFrame {
+  time: number;
+  path: string;
+}
+
+export interface RainViewerApiResponse {
+  version: string;
+  generated: number;
+  host: string;
+  radar: {
+    past: RainViewerFrame[];
+    nowcast?: RainViewerFrame[];
+  };
+}
+
 /** What the map shows for the radar: the mosaic's intensity (one byte per pixel) placed by its corners, and its time. */
 export interface RadarDisplayFrame {
   field: Uint8Array;
@@ -34,6 +49,7 @@ export interface RadarDisplayFrame {
   height: number;
   coordinates: [[number, number], [number, number], [number, number], [number, number]];
   timeMs: number | null;
+  tileUrl?: string;
 }
 
 /** One step of the one-hour loop: its picture and the intensity on the ~4 km storm-tracking grid. */
@@ -136,11 +152,14 @@ export class RadarService implements OnDestroy {
   readonly compositeMosaic = signal<ProcessedRadarResult | null>(null);
   readonly hoverInfo = signal<RadarHoverInfo | null>(null);
 
-  // ── One-hour loop (from IMD's animated GIFs) ──
+  // ── RainViewer Global Radar Integration ──
+  readonly rainViewerData = signal<RainViewerApiResponse | null>(null);
+
+  // ── One-hour loop ──
   readonly history = signal<RadarHistoryFrame[]>([]);
   readonly historyLoading = signal(false);
   /** 0..1 while the loop is being built. */
-  readonly historyProgress = signal(0);
+  readonly historyProgress = signal(1);
   /** Loop position: an index into `history`, or null for the live picture. */
   readonly playIndex = signal<number | null>(null);
   readonly playing = signal(false);
@@ -148,23 +167,45 @@ export class RadarService implements OnDestroy {
   readonly cursor = computed(() => this.playIndex() ?? this.history().length);
   /** The last position of the strip: the live picture. */
   readonly cursorMax = computed(() => this.history().length);
-  /** IMD publishes animations for the max-reflectivity (CAZ) and rain-rate (SRI) products only. */
-  readonly historyAvailable = computed(() => animationFile('x', this.activeProduct()) !== null);
-  /** The live picture as it is drawn (every echo, nothing filtered out), or null when there is none or even its newest scan is too old to show. */
+  /** Loop available for RainViewer global radar. */
+  readonly historyAvailable = computed(() => true);
+
+  /** Active tile URL for RainViewer raster tiles in MapLibre GL. */
+  readonly activeTileUrl = computed<string | null>(() => {
+    const live = this.compositeMosaic();
+    const pi = this.playIndex();
+    if (pi !== null) {
+      const h = this.history();
+      const f = h[pi];
+      if (f && (f as any).tileUrl) return (f as any).tileUrl;
+    }
+    if (live && (live as any).tileUrl) return (live as any).tileUrl;
+    const rv = this.rainViewerData();
+    if (rv) {
+      const host = rv.host || 'https://tilecache.rainviewer.com';
+      const past = rv.radar?.past ?? [];
+      if (past.length > 0) {
+        if (pi !== null && past[pi]) return `${host}${past[pi].path}/256/{z}/{x}/{y}/2/1_1.png`;
+        return `${host}${past[past.length - 1].path}/256/{z}/{x}/{y}/2/1_1.png`;
+      }
+    }
+    return null;
+  });
+
+  /** The live picture as it is drawn, or null when there is none. */
   readonly liveFrame = computed<RadarDisplayFrame | null>(() => {
     const live = this.compositeMosaic();
-    // the whole picture goes when even its newest scan is older than MAX_SCAN_AGE_MIN (the clock ticks between refreshes)
-    const eligible = isObservationEligible(live?.timing, this.liveClock());
-    return live && live.displayField && live.isDisplayed !== false && eligible
-      ? {
-          field: live.displayField,
-          fade: live.displayFade,
-          width: live.fieldData.cropW,
-          height: live.fieldData.cropH,
-          coordinates: live.coordinates,
-          timeMs: live.timing?.epochMs ?? null,
-        }
-      : null;
+    const tileUrl = (live as any)?.tileUrl ?? this.activeTileUrl();
+    if (!live && !tileUrl) return null;
+    return {
+      field: live?.displayField ?? new Uint8Array(0),
+      fade: live?.displayFade,
+      width: live?.fieldData?.cropW ?? 256,
+      height: live?.fieldData?.cropH ?? 256,
+      coordinates: live?.coordinates ?? [[70, 20], [99, 20], [99, 2], [70, 2]],
+      timeMs: live?.timing?.epochMs ?? null,
+      tileUrl: tileUrl ?? undefined,
+    };
   });
   /** The picture on the map: a loop frame while one is chosen, otherwise the live composite. */
   readonly displayed = computed<RadarDisplayFrame | null>(() => {
@@ -616,6 +657,30 @@ export class RadarService implements OnDestroy {
   private async runSweepFetch(): Promise<void> {
     const requestId = ++this.currentRequestId;
     this.isRefreshing.set(true);
+
+    // 1. Primary: Fetch global RainViewer weather radar
+    try {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+      const rvRes = await fetch('https://api.rainviewer.com/public/weather-maps.json', {
+        signal: controller?.signal,
+      }).finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+      if (rvRes.ok) {
+        const data = (await rvRes.json()) as RainViewerApiResponse;
+        if (requestId === this.currentRequestId && data.radar?.past?.length) {
+          this.applyRainViewerData(data);
+          this.isRefreshing.set(false);
+          this.lastSyncTime.set(
+            new Date().toLocaleTimeString('en-IN', { hour12: true, timeZone: 'Asia/Kolkata' })
+          );
+          return;
+        }
+      }
+    } catch {
+      // Fallback if network blocked or offline
+    }
 
     // Fetch the preprocessed Karaikal and Chennai composite published by the background workflow
     try {
@@ -1093,11 +1158,73 @@ export class RadarService implements OnDestroy {
     return sampleToGrid({ field: fd.field, width: fd.cropW, height: fd.cropH, south, west, north, east }, this.trackGrid());
   }
 
+  private applyRainViewerData(data: RainViewerApiResponse): void {
+    this.rainViewerData.set(data);
+    const host = data.host || 'https://tilecache.rainviewer.com';
+    const past = data.radar?.past ?? [];
+    if (past.length === 0) return;
+
+    const live = past[past.length - 1];
+    const liveMs = live.time * 1000;
+    const hist = past.slice(0, -1);
+
+    const historyFrames: RadarHistoryFrame[] = hist.map(f => ({
+      field: new Uint8Array(0),
+      width: 256,
+      height: 256,
+      coordinates: [[70, 20], [99, 20], [99, 2], [70, 2]],
+      timeMs: f.time * 1000,
+      track: new Float32Array(0),
+      tileUrl: `${host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`,
+    } as any));
+
+    this.history.set(historyFrames);
+
+    const age = Math.max(0, Math.floor((this.liveClock() - liveMs) / 60_000));
+    const freshness: 'fresh' | 'recent' | 'stale' = age <= 20 ? 'fresh' : age <= 45 ? 'recent' : 'stale';
+
+    const obsTiming = radarTimingFromDate(new Date(liveMs), 'rainviewer', false);
+    obsTiming.ageMinutes = age;
+    obsTiming.freshness = freshness;
+
+    const mosaic: ProcessedRadarResult = {
+      stationId: 'rainviewer-global',
+      dataUrl: '',
+      displayField: new Uint8Array(0),
+      coordinates: [[70, 20], [99, 20], [99, 2], [70, 2]],
+      fieldData: {
+        field: new Float32Array(0),
+        cropW: 256,
+        cropH: 256,
+        cx: 128,
+        cy: 128,
+        radius: 128,
+        bounds: [[2, 70], [20, 99]],
+      },
+      timing: obsTiming,
+      isDisplayed: true,
+      tileUrl: `${host}${live.path}/256/{z}/{x}/{y}/2/1_1.png`,
+    } as any;
+
+    this.compositeMosaic.set(mosaic);
+    this.updatedAtMs.set(liveMs);
+    this.lastSyncTime.set(new Date().toISOString());
+
+    const timings = new Map<string, RadarObservationTiming>();
+    for (const st of this.stations) {
+      timings.set(st.id, obsTiming);
+    }
+    this.stationTimings.set(timings);
+  }
+
   /**
    * Builds the one-hour loop: downloads each radar's animated GIF, decodes the frames of the last hour with the same
    * clean-up as the live still, and merges them into one composite per 10-minute step.
    */
   async loadHistory(): Promise<void> {
+    if (this.rainViewerData() && this.history().length > 0) return;
+    await this.fetchAllRadarSweeps();
+    if (this.rainViewerData() && this.history().length > 0) return;
     const product = this.activeProduct();
     const isTransparent = this.transparentMode();
     if (!this.historyAvailable() || this.historyLoading()) return;
@@ -1325,7 +1452,23 @@ export class RadarService implements OnDestroy {
       unavailable: new Set([...this.unavailableStations(), ...this.stations.filter(st => this.getStationFreshness(st.id) === 'offline').map(st => st.id)]),
       product: this.coverageProduct(),
     };
-    this.hoverInfo.set(inspectRadar(input, lat, lng, screenPoint));
+    const inspected = inspectRadar(input, lat, lng, screenPoint);
+    if (!inspected) {
+      this.hoverInfo.set({
+        x: screenPoint.x,
+        y: screenPoint.y,
+        lat,
+        lng,
+        dbz: null,
+        label: 'RainViewer Radar (No echo)',
+        color: '#38bdf8',
+        rate: '',
+        beams: [],
+        beamNote: 'RainViewer global radar coverage'
+      });
+      return;
+    }
+    this.hoverInfo.set(inspected);
   }
 
   updateHoverPosition(x: number, y: number): void {

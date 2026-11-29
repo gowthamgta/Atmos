@@ -24,8 +24,8 @@ const FRESHNESS_LABEL: Record<string, string> = {
         <header>
           <span class="live" aria-hidden="true"></span>
           <div class="heading">
-            <strong>IMD radar</strong>
-            <span class="sub full-only">Observed now, not a forecast</span>
+            <strong>RainViewer radar</strong>
+            <span class="sub full-only">Live global weather radar</span>
             <span class="sub compact-only" [attr.data-state]="freshness()">{{ compactStatus() }}</span>
           </div>
           <button type="button" class="icon-btn" (click)="refresh()" [disabled]="refreshing()" aria-label="Refresh radar" title="Refresh radar">

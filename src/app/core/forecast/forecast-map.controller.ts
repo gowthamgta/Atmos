@@ -108,7 +108,6 @@ export class ForecastMapController {
     this.map = map;
     // Start loading global manifest only when a regional model is active (global model already loads via FieldLoaderService).
     if (this.catalog.model().id !== 'global') void this.globalForecast.ensureManifest();
-    void this.terrain.ensureLoaded().catch(() => undefined);
     this.globalLayer = new ScalarFieldLayer('forecast-global-layer');
     map.addLayer(this.globalLayer, beforeId);
     this.layer = new ScalarFieldLayer();
@@ -229,22 +228,16 @@ export class ForecastMapController {
     const rangeLayer = def.id === 'raintot';               // the rain between two chosen times
     const rangeStart = this.state.rangeStartMs();          // read here so the layer redraws when the slider moves
     const rangeEnd = this.state.rangeEndMs();
-    const terrainData = this.terrain.data();
-    const onTerrain = !!terrainData;
-    const modelGround = onTerrain ? this.terrain.modelGround(terrainData!, consensusLayer ? 9 : this.catalog.model().groundKm).bitmap : null;
-    layer.setTerrain(onTerrain ? terrainData : null, modelGround);
-    layer.setRelief(this.state.relief() ? RELIEF_STRENGTH : 0);
-    layer.setLite(isPhone() || this.lowPower.lowPower()); // lighter relief slope on phones and slower GPUs
-    if (!terrainData) {
-      this.terrain.ensureLoaded().catch(err => console.warn('[forecast] terrain unavailable; showing model resolution', err));
-    }
+    layer.setTerrain(null, null);
+    layer.setRelief(0);
+    layer.setLite(isPhone() || this.lowPower.lowPower());
     const isGlobal = !manifest || manifest.model === 'global' || manifest.grid.step * manifest.grid.nx >= 359;
     if (this.globalLayer) {
       if (isGlobal) {
         this.globalLayer.setLayer(null);
       } else {
-        this.globalLayer.setTerrain(onTerrain ? terrainData : null, modelGround);
-        this.globalLayer.setRelief(this.state.relief() ? RELIEF_STRENGTH : 0);
+        this.globalLayer.setTerrain(null, null);
+        this.globalLayer.setRelief(0);
         this.globalLayer.setLite(isPhone());
         void this.updateGlobalLayer(def, time ?? Date.now(), rangeStart, rangeEnd, ++this.globalToken);
       }

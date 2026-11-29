@@ -180,259 +180,50 @@ function sampleGlobalTile(rgba: Uint8ClampedArray, fx: number, fy: number, lat: 
 @Injectable({ providedIn: 'root' })
 export class TerrainService {
   readonly data = signal<TerrainData | null>(null);
-  private loading: Promise<TerrainData> | null = null;
-  private readonly cpuTiles = new Map<string, CpuTile>();
-  private readonly cpuLoading = new Map<string, Promise<void>>();
-  private readonly cpuGlobalTiles = new Map<string, Uint8ClampedArray>();
-  private readonly cpuGlobalLoading = new Map<string, Promise<void>>();
-  private present: ReadonlySet<string> = new Set();
-  /** Tiles with a 90 m file (see TerrainMeta.tilesL0). */
-  private presentL0: ReadonlySet<string> = new Set();
 
-  /** Fetches and decodes one self-hosted global 500 m WebP elevation tile for the click card. */
-  prepareGlobalAt(lat: number, lon: number, z = 8): Promise<void> {
-    const gMeta = this.data()?.meta.global;
-    if (!gMeta?.selfHosted) return Promise.resolve();
-    const bitsRaw = gMeta.tileBits?.[String(z)];
-    const { tx, ty } = globalTileCoords(lat, lon, z);
-    if (bitsRaw && !bitmaskHasTile(decodeTileBitmask(bitsRaw), z, tx, ty)) return Promise.resolve();
-    const key = `${z}_${tx}_${ty}`;
-    if (this.cpuGlobalTiles.has(key)) return Promise.resolve();
-    const running = this.cpuGlobalLoading.get(key);
-    if (running) return running;
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
-    const load = fetch(`${TERRAIN_BASE}/tiles/${z}/${tx}/${ty}.webp`, {
-      signal: controller?.signal,
-    })
-      .finally(() => {
-        if (timer) clearTimeout(timer);
-      })
-      .then(res => (res.ok ? res.blob() : Promise.reject(new Error(String(res.status)))))
-      .then(blob => createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
-      .then(bitmap => {
-        const canvas: OffscreenCanvas | HTMLCanvasElement =
-          typeof OffscreenCanvas !== 'undefined'
-            ? new OffscreenCanvas(GLOBAL_DEM_PX, GLOBAL_DEM_PX)
-            : Object.assign(document.createElement('canvas'), { width: GLOBAL_DEM_PX, height: GLOBAL_DEM_PX });
-        const c = canvas.getContext('2d', { willReadFrequently: true }) as Canvas2D;
-        c.drawImage(bitmap, 0, 0);
-        const rgba = c.getImageData(0, 0, GLOBAL_DEM_PX, GLOBAL_DEM_PX).data;
-        bitmap.close();
-        if (this.cpuGlobalTiles.size >= 16) this.cpuGlobalTiles.delete(this.cpuGlobalTiles.keys().next().value!);
-        this.cpuGlobalTiles.set(key, rgba);
-      })
-      .catch(() => undefined)
-      .finally(() => this.cpuGlobalLoading.delete(key));
-    this.cpuGlobalLoading.set(key, load);
-    return load;
+  /** Terrain tiles removed by user request; mathematical downscaling formulas preserved. */
+  prepareGlobalAt(_lat: number, _lon: number, _z = 8): Promise<void> {
+    return Promise.resolve();
   }
 
-  ensureLoaded(): Promise<TerrainData> {
-    const have = this.data();
-    if (have) return Promise.resolve(have);
-    this.loading ??= this.load().catch(err => {
-      this.loading = null; // allow a retry on the next request
-      throw err;
-    });
-    return this.loading;
+  ensureLoaded(): Promise<TerrainData | null> {
+    return Promise.resolve(null);
   }
 
-  /** Whether a tile has ground in it (a tile without ground is open sea). Needs the terrain loaded. */
-  hasTile(name: string): boolean {
-    return this.present.has(name);
+  /** Whether a tile has ground in it (a tile without ground is open sea). */
+  hasTile(_name: string): boolean {
+    return false;
   }
 
-  /** Tile names with ground, once the terrain is loaded. */
+  /** Tile names with ground. */
   tileNames(): ReadonlySet<string> {
-    return this.present;
+    return new Set();
   }
 
-  /** A 90 m, 270 m or 1.08 km tile as an image (metres in R,G; land in B). */
-  async tileImage(level: TerrainLevel, name: string): Promise<ImageBitmap> {
-    try {
-      const local = await fetch(`/terrain/L${level}/${name}.webp`);
-      if (local.ok) {
-        return createImageBitmap(await local.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-      }
-    } catch {}
-    const res = await this.ok(fetch(`${PAGES}/terrain/L${level}/${name}.webp`));
-    return createImageBitmap(await res.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  /** A 90 m, 270 m or 1.08 km tile as an image. */
+  tileImage(_level: TerrainLevel, _name: string): Promise<ImageBitmap> {
+    return Promise.reject(new Error('Terrain DEM tiles removed'));
   }
 
-  /** Model-ground image for a field drawn against a ground of `groundKm` km (see ForecastModelDef.groundKm). */
+  /** Model-ground image for a field drawn against a ground of groundKm km. */
   modelGround(data: TerrainData, groundKm: number): { km: number; bitmap: ImageBitmap } {
     const km = nearestModelKm([...data.models.keys()], groundKm);
     return { km, bitmap: data.models.get(km)! };
   }
 
   /**
-   * The ground at a point as the corrections need it, from the 90 m tile under it. Null until the terrain and that tile
-   * have loaded, or outside the domain: the model's own values are then shown (see prepareAt, which loads the tile).
-   * `field` is the grid of the picture the values come from: when it is not the lattice of the model-ground picture (0.25 degree models) the
-   * ground the picture stands on is read at its own nodes, as the map does (see groundAtFieldNodes).
+   * The ground at a point as the corrections need it.
+   * With raster DEM tiles removed, returns null to use model surface or station elevation directly.
    */
-  pointTerrain(lat: number, lon: number, groundKm: number, field?: ForecastGrid): PointTerrain | null {
-    const t = this.data();
-    if (!t) return null;
-    const { domain, min, max, smooth: smoothGrid, grid } = t.meta;
-    const gMeta = t.meta.global;
-    const isGlobalField = !!(field && field.step * field.nx >= 359);
-    const isInsideRegional = !isGlobalField && lat <= domain.latMax && lat >= domain.latMin && lon >= domain.lonMin && lon <= domain.lonMax;
-
-    // Inside regional domain: check if 90m tile is already decoded in memory
-    if (isInsideRegional) {
-      const name = tileNameAt(lat, lon);
-      const cpu = this.cpuTiles.get(name);
-      if (cpu) {
-        const model = this.modelGround(t, groundKm).bitmap;
-        const dLat = Math.floor(lat) + 1 - lat;
-        const dLon = lon - Math.floor(lon);
-        const fine = sampleTile(cpu.rgba, cpu.n, dLat, dLon, max);
-        const groundAt = (la: number, lo: number) => sampleTerrain(model, grid, la, lo, min, max);
-        const m = field && !sameLattice(field, grid) ? groundAtFieldNodes(groundAt, field, lat, lon) : groundAt(lat, lon);
-        const sm = sampleTerrain(t.smooth, smoothGrid, lat, lon, min, max);
-        const step = 2 / cpu.n;
-        const zE = sampleTile(cpu.rgba, cpu.n, dLat, dLon + step, max).z;
-        const zW = sampleTile(cpu.rgba, cpu.n, dLat, dLon - step, max).z;
-        const zN = sampleTile(cpu.rgba, cpu.n, dLat - step, dLon, max).z;
-        const zS = sampleTile(cpu.rgba, cpu.n, dLat + step, dLon, max).z;
-        const dx = 2 * step * M_PER_DEG * Math.cos((lat * Math.PI) / 180);
-        const dy = 2 * step * M_PER_DEG;
-        return {
-          fine: fine.z,
-          model: m.z,
-          dz: terrainDelta(fine.z, m.z),
-          tpi: fine.z - sm.z,
-          landFine: fine.land,
-          landModel: m.land,
-          slope: slopeOf(t.smooth, smoothGrid, lat, lon, min, max),
-          modelSlope: slopeOf(model, grid, lat, lon, min, max),
-          fineSlope: [(zE - zW) / dx, (zN - zS) / dy],
-          lulc: fine.lulc,
-        };
-      }
-      void this.prepareAt(lat, lon);
-    }
-
-    // Worldwide Terrarium & global DEM calculation
-    if (!gMeta || !t.globalFine || !t.globalModel) {
-      if (isInsideRegional) {
-        const model = this.modelGround(t, groundKm).bitmap;
-        const m = sampleTerrain(model, grid, lat, lon, min, max);
-        const sm = sampleTerrain(t.smooth, smoothGrid, lat, lon, min, max);
-        return {
-          fine: sm.z,
-          model: m.z,
-          dz: terrainDelta(sm.z, m.z),
-          tpi: sm.z - m.z,
-          landFine: sm.land,
-          landModel: m.land,
-          slope: slopeOf(t.smooth, smoothGrid, lat, lon, min, max),
-          modelSlope: slopeOf(model, grid, lat, lon, min, max),
-          fineSlope: slopeOf(t.smooth, smoothGrid, lat, lon, min, max),
-        };
-      }
-      return null;
-    }
-
-    const wLon = ((((lon + 180) % 360) + 360) % 360) - 180;
-    const cLat = Math.min(Math.max(lat, gMeta.fine.latMin), gMeta.fine.latMax);
-    const fineG = sampleTerrain(t.globalFine, gMeta.fine, cLat, wLon, gMeta.min, gMeta.max);
-    const use01Model = !!(field && field.step < 0.15);
-    const modelG = use01Model ? fineG : sampleTerrain(t.globalModel, gMeta.model, cLat, wLon, gMeta.min, gMeta.max);
-    let fineZ = fineG.z;
-    let fineLand = fineG.land;
-    let fineSlope = slopeOf(t.globalFine, gMeta.fine, cLat, wLon, gMeta.min, gMeta.max);
-    const z = gMeta.maxZ ?? 8;
-    const { tx, ty, fx, fy } = globalTileCoords(cLat, wLon, z);
-    const gTile = this.cpuGlobalTiles.get(`${z}_${tx}_${ty}`);
-    if (gTile) {
-      const res = sampleGlobalTile(gTile, fx, fy, cLat, z, gMeta.min, gMeta.max);
-      fineZ = res.z;
-      fineLand = res.land;
-      fineSlope = res.slope;
-    } else if (gMeta.selfHosted) {
-      void this.prepareGlobalAt(cLat, wLon, z);
-    }
-    const modelSlope = use01Model
-      ? slopeOf(t.globalFine, gMeta.fine, cLat, wLon, gMeta.min, gMeta.max)
-      : slopeOf(t.globalModel, gMeta.model, cLat, wLon, gMeta.min, gMeta.max);
-    return {
-      fine: fineZ,
-      model: modelG.z,
-      dz: terrainDelta(fineZ, modelG.z),
-      tpi: (fineZ - modelG.z) * fineLand,
-      landFine: fineLand,
-      landModel: modelG.land,
-      slope: fineSlope,
-      modelSlope,
-      fineSlope,
-    };
+  pointTerrain(_lat: number, _lon: number, _groundKm: number, _field?: ForecastGrid): PointTerrain | null {
+    return null;
   }
 
   /**
-   * Loads the tile under a point for the click card (no-op when it is loaded or is sea): the 90 m file where there is one,
-   * else the 270 m file, so the card reads the same ground the map draws.
+   * Loads the tile under a point for the click card (no-op since raster tiles are removed).
    */
-  prepareAt(lat: number, lon: number): Promise<void> {
-    const name = tileNameAt(lat, lon);
-    if (this.cpuTiles.has(name) || !this.present.has(name)) return Promise.resolve();
-    const running = this.cpuLoading.get(name);
-    if (running) return running;
-    const load = this.tileImage(this.presentL0.has(name) ? 0 : 1, name)
-      .then(bitmap => {
-        const canvas: OffscreenCanvas | HTMLCanvasElement =
-          typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(bitmap.width, bitmap.height) : Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
-        const c = canvas.getContext('2d', { willReadFrequently: true }) as Canvas2D;
-        c.drawImage(bitmap, 0, 0);
-        const n = bitmap.width;
-        const rgba = c.getImageData(0, 0, n, bitmap.height).data;
-        bitmap.close();
-        if (this.cpuTiles.size >= CPU_TILE_CACHE) this.cpuTiles.delete(this.cpuTiles.keys().next().value!);
-        this.cpuTiles.set(name, { rgba, n });
-      })
-      .catch(err => console.warn('[terrain] tile unavailable', name, err))
-      .finally(() => this.cpuLoading.delete(name));
-    this.cpuLoading.set(name, load);
-    return load;
-  }
-
-  private async load(): Promise<TerrainData> {
-    const base = TERRAIN_BASE;
-    const meta = (await (await this.ok(fetch(`${base}/index.json`))).json()) as TerrainMeta;
-    const image = async (name: string) =>
-      createImageBitmap(await (await this.ok(fetch(`${base}/${name}`))).blob(), {
-        premultiplyAlpha: 'none',
-        colorSpaceConversion: 'none',
-      });
-    const kms = Object.keys(meta.model).map(Number);
-    const [smooth, ...models] = await Promise.all([meta.smooth.file, ...kms.map(km => meta.model[String(km)])].map(image));
-    let globalFine: ImageBitmap | undefined;
-    let globalModel: ImageBitmap | undefined;
-    if (meta.global) {
-      try {
-        [globalFine, globalModel] = await Promise.all([image(meta.global.fine.file), image(meta.global.model.file)]);
-      } catch {}
-    }
-    this.present = new Set(meta.tiles);
-    this.presentL0 = new Set(meta.tilesL0 ?? meta.tiles);
-    const data: TerrainData = {
-      meta,
-      smooth,
-      models: new Map(kms.map((km, i) => [km, models[i]])),
-      tileImage: (level, name) => this.tileImage(level, name),
-      globalFine,
-      globalModel,
-    };
-    this.data.set(data);
-    return data;
-  }
-
-  private async ok(pending: Promise<Response>): Promise<Response> {
-    const res = await pending;
-    if (!res.ok) throw new Error(`${res.status} ${res.url}`);
-    return res;
+  prepareAt(_lat: number, _lon: number): Promise<void> {
+    return Promise.resolve();
   }
 }
 
