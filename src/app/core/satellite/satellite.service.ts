@@ -1,4 +1,4 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, OnDestroy, computed, signal } from '@angular/core';
 import type { SatelliteWorkerRequest, SatelliteWorkerResponse, SatelliteDecodeRequest } from './satellite.worker';
 import { CustomChannel, DEFAULT_CUSTOM, DataPack, OwnKind, OwnSatellite, readDataPack } from './own-products';
 import { isPhone } from '../ui/device-profile';
@@ -45,7 +45,7 @@ const CHECK_MS = 2 * 60_000;
  * with high-resolution regional IR (`bt/`) stacked seamlessly over India.
  */
 @Injectable({ providedIn: 'root' })
-export class SatelliteService {
+export class SatelliteService implements OnDestroy {
   readonly frames = signal<SatelliteFrame[]>([]);
   readonly flows = signal<(FlowField | null)[]>([]);
   readonly position = signal(0);
@@ -136,10 +136,28 @@ export class SatelliteService {
     this.checkTimer = null;
     if (this.clockTimer !== null) clearInterval(this.clockTimer);
     this.clockTimer = null;
+    if (this.onVisible && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisible);
+      this.onVisible = null;
+    }
     this.loadToken++;
     this.loading.set(false);
     this.historyRequested.set(false);
     this.playWhenReady = false;
+  }
+
+  ngOnDestroy(): void {
+    this.deactivate();
+    for (const worker of this.workers) {
+      try {
+        worker.terminate();
+      } catch {}
+    }
+    this.workers = [];
+    for (const [id, done] of this.pending) done({ id, error: 'destroyed' });
+    this.pending.clear();
+    this.packLoading = null;
+    this.pack = null;
   }
 
   inspectAt(lat: number, lon: number): void {
@@ -200,6 +218,15 @@ export class SatelliteService {
       const done = this.pending.get(e.data.id);
       this.pending.delete(e.data.id);
       done?.(e.data);
+    };
+    worker.onerror = () => {
+      this.workers = this.workers.filter(w => w !== worker);
+      try {
+        worker.terminate();
+      } catch {}
+      for (const [id, done] of this.pending) done({ id, error: 'worker crashed' });
+      this.pending.clear();
+      this.packLoading = null;
     };
     return worker;
   }

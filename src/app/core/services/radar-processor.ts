@@ -151,4 +151,11 @@ export class RadarProcessor {
     this.owner.delete(h.handle);
     if (owner !== undefined && this.workers.length > 0) this.workers[owner % this.workers.length].postMessage({ op: 'close', handle: h.handle });
   }
+
+  /** Terminates all worker threads and releases pending handles. */
+  terminate(): void {
+    this.fail();
+    this.inline.clear();
+    this.owner.clear();
+  }
 }

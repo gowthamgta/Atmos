@@ -113,4 +113,9 @@ export class RadarCompute {
     const r = await this.run({ kind: 'compose', req });
     return r.mosaic ?? null;
   }
+
+  /** Terminates the mosaic worker thread. */
+  terminate(): void {
+    this.fail();
+  }
 }

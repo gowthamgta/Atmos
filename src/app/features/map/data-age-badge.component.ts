@@ -33,7 +33,7 @@ export function dataAgeMessage(input: {
 }): string | null {
   if (input.radarOn && input.radarLive) {
     if (input.radarAgeMin !== null && input.radarAgeMin >= RADAR_OLD_MIN) return `Radar: the newest scan is ${formatAge(input.radarAgeMin)} old`;
-    if (input.radarAgeMin === null && input.radarAnyShown && !input.radarSyncing) return 'Radar: no picture from IMD right now';
+    if (input.radarAgeMin === null && input.radarAnyShown && !input.radarSyncing) return 'Radar: no picture right now';
   }
   if (input.satelliteOn && input.satelliteNewest && input.satelliteAgeMin !== null && input.satelliteAgeMin >= SATELLITE_OLD_MIN) {
     return `Satellite: the newest picture is ${formatAge(input.satelliteAgeMin)} old (our satellite workflow is running late)`;

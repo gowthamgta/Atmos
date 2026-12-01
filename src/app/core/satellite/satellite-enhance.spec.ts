@@ -151,10 +151,10 @@ describe('enhancePicture', () => {
 
   it('keeps pace: a full 2000 pixel picture is tidied in well under a few seconds', () => {
     const W = 2000;
-    const make = () => rgba(W, W, i => 30 + (i % 190), i => 30 + (i % 190), () => 50);
-    const hrvMs = bestMs(1, 1, () => enhancePicture(make(), W, W, 'hrv'));
-    const irMs = bestMs(1, 1, () => enhancePicture(make(), W, W, 'ir'));
-    // both include making the picture, so only the order of magnitude counts
+    const hrvPx = rgba(W, W, i => 30 + (i % 190), i => 30 + (i % 190), () => 50);
+    const irPx = rgba(W, W, i => 30 + (i % 190), i => 30 + (i % 190), () => 50);
+    const hrvMs = bestMs(1, 1, () => enhancePicture(hrvPx, W, W, 'hrv'));
+    const irMs = bestMs(1, 1, () => enhancePicture(irPx, W, W, 'ir'));
     expect(hrvMs).toBeLessThan(loadScaledBudget(3000));
     expect(irMs).toBeLessThan(loadScaledBudget(3000));
   });

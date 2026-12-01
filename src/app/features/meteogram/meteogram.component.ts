@@ -405,12 +405,12 @@ export class MeteogramComponent implements OnDestroy {
     const init = info?.upstream?.latestInitMs ?? null;
     const published = info?.published?.initMs ?? null;
     if (this.m.view() === 'compare') {
-      return 'Hourly values from Open-Meteo, the newest run of each model (the Run column). A dash means the model does not provide the value, or its run ends before then. Spread is the largest difference between models. Values at the point can differ a little from the map, which is interpolated and corrected to the 90 m terrain.';
+      return 'Hourly values from Open-Meteo, the newest run of each model (the Run column). A dash means the model does not provide the value, or its run ends before then. Spread is the largest difference between models. Values at the point can differ a little from the map, which is interpolated and corrected to ~1 km global terrain.';
     }
     const parts = [`${def.label}, ${def.resolution}`];
     if (init !== null) parts.push(`run ${runHourLabel(init)} · ${istStamp(init)} (${utcStamp(init)})`);
     parts.push('hourly values from Open-Meteo');
-    let text = `${parts.join(' · ')}. Each rain bar is the hour before its time. Values at the point can differ a little from the map, which is interpolated and corrected to the 90 m terrain.`;
+    let text = `${parts.join(' · ')}. Each rain bar is the hour before its time. Values at the point can differ a little from the map, which is interpolated and corrected to ~1 km global terrain.`;
     if (init !== null && published !== null && published < init) text += ` The map still shows the ${runHourLabel(published)} run; ${info?.badge?.toLowerCase() ?? 'an update is coming'}.`;
     return text;
   });

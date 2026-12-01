@@ -186,3 +186,104 @@ export function quantizeRadarField(field: Float32Array): Uint8Array {
 export function dequantizeRadar(byte: number): number {
   return (byte * RADAR_FIELD_MAX) / 255;
 }
+
+/** Converts reflectivity (dBZ) into the normalized 0..RADAR_FIELD_MAX intensity scale (`v = (dBZ - 12) / 9.6`). */
+export function dbzToIntensity(dbz: number): number {
+  return Math.min(RADAR_FIELD_MAX, Math.max(0, (dbz - 12) / 9.6));
+}
+
+// Universal Blue (RainViewer color scheme 2) reference stops -> reflectivity (dBZ)
+const RAINVIEWER_SCHEME2_STOPS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [136, 221, 238, 15],
+  [0, 163, 224, 20],
+  [0, 119, 170, 26],
+  [0, 85, 136, 31],
+  [255, 238, 0, 38],
+  [255, 170, 0, 44],
+  [255, 68, 0, 50],
+  [193, 0, 0, 55],
+  [255, 119, 255, 61],
+  [255, 255, 255, 65],
+];
+
+const RAINVIEWER_BLUR_KERNEL = gaussianKernel(0.65);
+
+/** Decodes a RainViewer Universal Blue (scheme 2) RGBA pixel to continuous dBZ, or null when transparent. */
+export function rainViewerDbzFromRgba(r: number, g: number, b: number, a: number): number | null {
+  if (a <= 0) return null;
+  let d1 = Infinity;
+  let d2 = Infinity;
+  let v1 = 15;
+  let v2 = 15;
+  for (const [pr, pg, pb, dbz] of RAINVIEWER_SCHEME2_STOPS) {
+    const dr = r - pr;
+    const dg = g - pg;
+    const db = b - pb;
+    const dist = dr * dr + dg * dg + db * db;
+    if (dist < d1) {
+      d2 = d1;
+      v2 = v1;
+      d1 = dist;
+      v1 = dbz;
+    } else if (dist < d2) {
+      d2 = dist;
+      v2 = dbz;
+    }
+  }
+  if (d1 < 4) return v1;
+  // Blend the two closest palette anchors so smooth PNG color gradients stay continuous in dBZ
+  const w1 = 1 / Math.max(1, d1);
+  const w2 = 1 / Math.max(1, d2);
+  return (v1 * w1 + v2 * w2) / (w1 + w2);
+}
+
+/**
+ * Applies Atmos's radar rendering formula (intensity conversion, edge smoothing with strong-core preservation,
+ * soft faint-echo feathering, and locked RADAR_COLOR_STOPS palette) to a decoded RainViewer RGBA tile buffer.
+ */
+export function recolorRainViewerPixels(src: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray {
+  const n = width * height;
+  // Filter out RainViewer placeholder/error tiles (e.g. "Zoom Level Not Supported": dark translucent badge + white text, zero chromatic echoes).
+  let neutralBadgePx = 0;
+  let chromaticPx = 0;
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    const a = src[o + 3];
+    if (a <= 0) continue;
+    const r = src[o];
+    const g = src[o + 1];
+    const b = src[o + 2];
+    if (Math.max(r, g, b) - Math.min(r, g, b) >= 24) chromaticPx++;
+    else if (r < 64 && a > 0 && a < 220) neutralBadgePx++;
+  }
+  if (chromaticPx === 0 && neutralBadgePx > 64) {
+    return new Uint8ClampedArray(src.length);
+  }
+  const raw = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    const a = src[o + 3];
+    if (a <= 0) continue;
+    const dbz = rainViewerDbzFromRgba(src[o], src[o + 1], src[o + 2], a);
+    if (dbz !== null) raw[i] = dbzToIntensity(dbz) * Math.min(1, a / 255);
+  }
+  let field: Float32Array = raw;
+  if (width === height && width >= 8) {
+    field = blurSeparable(raw, width, RAINVIEWER_BLUR_KERNEL);
+    keepStrongPixels(field, raw, width, height, width, 2.0); // keep >= 31 dBZ convective cores unblurred
+  }
+  const out = new Uint8ClampedArray(src.length);
+  for (let i = 0; i < n; i++) {
+    const v = field[i];
+    if (v <= ECHO_FADE_START) continue;
+    const [cr, cg, cb, ca] = sampleRadarColorRamp(v);
+    const alpha = Math.round(ca * echoAlphaFeather(v));
+    if (alpha <= 0) continue;
+    const o = i * 4;
+    out[o] = cr;
+    out[o + 1] = cg;
+    out[o + 2] = cb;
+    out[o + 3] = alpha;
+  }
+  return out;
+}

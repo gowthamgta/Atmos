@@ -23,6 +23,31 @@ export function formatRate(mmPerHour: number): string {
   return mmPerHour >= 10 ? `${Math.round(mmPerHour)} mm/h` : `${mmPerHour.toFixed(1)} mm/h`;
 }
 
+/** Classifies a reflectivity value (dBZ) into label, color, and Z-R rain rate text. */
+export function classifyDbzEcho(dbz: number, a = MARSHALL_PALMER_A, hourMm: number | null = null): { label: string; color: string; rate: string } {
+  let label = 'Light Echo';
+  let color = '#3ad9e4ff';
+  if (dbz >= 55) {
+    label = 'Severe Storm / Hail';
+    color = '#a855f7';
+  } else if (dbz >= 45) {
+    label = 'Torrential Rain';
+    color = '#ef4444';
+  } else if (dbz >= 36) {
+    label = 'Heavy Rain';
+    color = '#facc15';
+  } else if (dbz >= 26) {
+    label = 'Moderate Rain';
+    color = '#afc600ff';
+  } else if (dbz >= 18) {
+    label = 'Light Rain';
+    color = '#00a33fff';
+  }
+  let rate = `≈ ${formatRate(rainRate(dbz, a))}`;
+  if (hourMm !== null && hourMm >= 0.1) rate += ` · last hour ≈ ${hourMm.toFixed(1)} mm`;
+  return { label, color, rate };
+}
+
 /**
  * The readout under the pointer: the echo (dBZ, rain rate, label; "rain aloft" where only a high beam sees it) and how high each radar's beam
  * passes there, or null outside every radar's picture.
@@ -33,7 +58,7 @@ export function inspectRadar(input: RadarInspectInput, lat: number, lng: number,
 
   // read the picture on screen: the live mosaic, or the loop frame being played or scrubbed
   const shown = input.shown;
-  if (shown) {
+  if (shown && shown.field.length >= shown.width * shown.height && shown.width > 1 && shown.height > 1) {
     const { field, width: cropW, height: cropH, coordinates } = shown;
     const maxLat = coordinates[0][1];
     const minLat = coordinates[2][1];
@@ -124,42 +149,11 @@ export function inspectRadar(input: RadarInspectInput, lat: number, lng: number,
 
   if (maxV >= 0.15 && bestStation) {
     const dbz = Math.min(65, Math.max(12, Math.round(12 + maxV * 9.6)));
-    let label = 'Light Echo';
-    let color = '#3ad9e4ff'; // Deep Blue
-    let rate = '< 1.0 mm/h';
-
-    if (dbz >= 55) {
-      label = 'Severe Storm / Hail';
-      color = '#a855f7'; // Purple
-      rate = '> 50 mm/h';
-    } else if (dbz >= 45) {
-      label = 'Torrential Rain';
-      color = '#ef4444'; // Red
-      rate = '30 – 50 mm/h';
-    } else if (dbz >= 36) {
-      label = 'Heavy Rain';
-      color = '#facc15'; // Yellow
-      rate = '10 – 30 mm/h';
-    } else if (dbz >= 26) {
-      label = 'Moderate Rain';
-      color = '#afc600ff'; // Green
-      rate = '2.5 – 10 mm/h';
-    } else if (dbz >= 18) {
-      label = 'Light Rain';
-      color = '#00a33fff'; // Sky Blue
-      rate = '1.0 – 2.5 mm/h';
-    } else {
-      label = 'Light Echo';
-      color = '#3ad9e4ff'; // Deep Blue
-      rate = '< 1.0 mm/h';
-    }
-
     // the rate from the dBZ, with the nearest radar's own Z-R relation (fitted to the Tamil Nadu gauges) where it has one
     const nearest = beams[0]?.stationId ?? bestStation.id;
     const a = input.zrA?.[nearest] ?? MARSHALL_PALMER_A;
-    rate = `≈ ${formatRate(rainRate(dbz, a))}`;
     const hourMm = input.lastHourMm?.(nearest) ?? null;
-    if (hourMm !== null && hourMm >= 0.1) rate += ` · last hour ≈ ${hourMm.toFixed(1)} mm`;
+    const { label, color, rate } = classifyDbzEcho(dbz, a, hourMm);
     const lowest = Math.min(...beams.map(b => b.centreKm));
     const aloft = beams.length > 0 && isRainAloft(dbz, lowest);
     return {

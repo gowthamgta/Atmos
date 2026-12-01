@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DistrictLookupService } from '../geo/district-lookup.service';
+import { PlaceSearchService } from '../geo/place-search.service';
 import { METRIC } from '../units/units';
 import { UnitsService } from '../units/units.service';
 import { ConsensusService } from './consensus.service';
@@ -183,5 +184,62 @@ describe('ForecastInspectorService, numbers that belong to an earlier period', (
     await settle();
     expect(inspector.point()).toBeNull();
     expect(inspector.stale()).toBe(false);
+  });
+
+  it('runs reverse geocoding outside India even when terrain tiles return null ground', async () => {
+    vi.useFakeTimers();
+    const px = encodeFieldPixels(Float32Array.of(22, 22, 22, 22), MANIFEST.vars['t2m'].min, MANIFEST.vars['t2m'].max);
+    const reverse = vi.fn(async () => ({ name: 'London', region: 'United Kingdom' }));
+    const globalManifest: ForecastManifest = {
+      ...MANIFEST,
+      model: 'global',
+      grid: { latMax: 60, latMin: 0, lonMin: -10, lonMax: 80, step: 30, nx: 4, ny: 3 },
+    };
+    const state = {
+      timeMs: signal(hourMs(6)),
+      level: signal('surface'),
+      activeLayerId: signal<string | null>('temp'),
+      activeLayer: signal({ id: 'temp', varId: 't2m', terrain: 'temperature' }),
+      rangeStartMs: signal<number | null>(null),
+      rangeEndMs: signal<number | null>(null),
+      playing: signal(false),
+      forecastActive: signal(true),
+    };
+    vi.stubGlobal('OffscreenCanvas', class {
+      getContext() {
+        let block: Uint8ClampedArray = new Uint8ClampedArray(16);
+        return { clearRect: () => undefined, drawImage: (b: { px: Uint8ClampedArray }) => { block = b.px; }, getImageData: () => ({ data: block }) };
+      }
+    });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: FieldLoaderService, useValue: { get: vi.fn(async () => ({ px }) as unknown as ImageBitmap) } },
+        { provide: ForecastStateService, useValue: state },
+        {
+          provide: ForecastCatalogService,
+          useValue: {
+            manifest: signal(globalManifest),
+            globalManifest: signal(globalManifest),
+            status: () => 'ready',
+            validTimes: () => globalManifest.steps.map(s => Date.parse(s.valid)),
+            model: () => ({ id: 'global', groundKm: 28 }),
+          },
+        },
+        { provide: TerrainService, useValue: { ensureLoaded: () => Promise.resolve(null), prepareAt: () => Promise.resolve(), prepareGlobalAt: () => Promise.resolve(), pointTerrain: () => null } },
+        { provide: DistrictLookupService, useValue: { lookup: async () => ({ district: null, state: null }) } },
+        { provide: PlaceSearchService, useValue: { reverse } },
+        { provide: ConsensusService, useValue: { compute: async () => null } },
+        { provide: UnitsService, useValue: { units: signal(METRIC) } },
+      ],
+    });
+    const inspector = TestBed.inject(ForecastInspectorService);
+    inspector.skipHome();
+    inspector.select(51.5, -0.1);
+    TestBed.tick();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(reverse).toHaveBeenCalledWith(51.5, expect.closeTo(-0.1, 4));
+    expect(inspector.point()?.placeName).toBe('London');
+    expect(inspector.point()?.landFine).toBeNull();
+    expect(inspector.point()?.values['t2m']).toBeCloseTo(22, 1);
   });
 });

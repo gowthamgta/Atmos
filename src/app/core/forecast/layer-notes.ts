@@ -63,14 +63,14 @@ const ALOFT: Record<string, (level: Level) => string> = {
   pressure: l => `Height of the ${l} hPa pressure surface above sea level (geopotential height); lines of equal height are drawn instead of isobars.`,
 };
 
-/** How each way of moving a field to the 90 m terrain changes it (the constants are in terrain-correction.ts). */
+/** How each way of moving a field to ~1 km global terrain changes it (the constants are in terrain-correction.ts). */
 const GROUND: Record<TerrainMode, string> = {
-  temperature: 'Moved from the model\'s own ground height to the 90 m terrain at 6.5 °C per km.',
-  dewpoint: 'Moved from the model\'s own ground height to the 90 m terrain at 1.8 °C per km.',
-  humidity: 'Moved from the model\'s ground height to the 90 m terrain: it follows the temperature and dew point changes, up to saturation.',
+  temperature: 'Moved from the model\'s own ground height to ~1 km terrain at 6.5 °C per km.',
+  dewpoint: 'Moved from the model\'s own ground height to ~1 km terrain at 1.8 °C per km.',
+  humidity: 'Moved from the model\'s ground height to ~1 km terrain: it follows the temperature and dew point changes, up to saturation.',
   wind: 'Faster on ridges and slower in valleys (between 0.6 and 1.6 times), and smoother over the sea near the coast.',
-  rain: 'More where the wind is forced up the 90 m slopes and less in their lee, beyond what the model\'s own smoother terrain gives (between 0.35 and 2.6 times).',
-  lowcloud: 'Follows the lift over the 90 m slopes, more gently than rain.',
+  rain: 'More where the wind is forced up ~1 km slopes and less in their lee, beyond what the model\'s own smoother terrain gives (between 0.35 and 2.6 times).',
+  lowcloud: 'Follows the lift over ~1 km slopes, more gently than rain.',
   column: 'Less water vapour above ground that is higher than the model\'s.',
   solar: 'Slopes facing the sun get more, those facing away less.',
 };
@@ -102,7 +102,7 @@ export function layerFacts(base: ForecastLayerDef, shown: ForecastLayerDef, leve
     scale: `${lo} to ${hi} ${unit}. A value beyond the ends of the scale takes the colour of that end.${clear}`,
     time: note?.time ?? INSTANT,
     gaps: `Transparent too where the model has no value for it (a variable it does not publish, or outside its area). ${gaps}`.trim(),
-    ground: shown.terrain ? GROUND[shown.terrain] : level === 'surface' ? 'The model\'s value as it is: no correction for the 90 m terrain is made.' : 'The model\'s value at the pressure level: the 90 m terrain does not apply up there.',
+    ground: shown.terrain ? GROUND[shown.terrain] : level === 'surface' ? 'The model\'s value as it is: no correction for terrain elevation is made.' : 'The model\'s value at the pressure level: surface terrain does not apply up there.',
     userGuide: layerGuide(base.id, level),
   };
 }

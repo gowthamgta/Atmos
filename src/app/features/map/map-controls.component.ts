@@ -32,7 +32,7 @@ import { IconComponent } from '../../shared/icon.component';
   `,
   styles: [`
     :host { display: contents; }
-    .cluster { position: fixed; right: var(--gutter); bottom: var(--gutter); z-index: var(--z-ui); display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); max-width: calc(100vw - 2 * var(--gutter)); }
+    .cluster { position: fixed; right: var(--gutter); bottom: var(--gutter); z-index: 920; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-2); max-width: calc(100vw - 2 * var(--gutter)); }
     .cluster.lifted { bottom: calc(var(--stack-h) + 10px); }
     /* while the model list is open it is above the meteogram too */
     .cluster.raised { z-index: var(--z-panel); }

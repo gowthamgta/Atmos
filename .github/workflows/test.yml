@@ -10,6 +10,8 @@ on:
       - "e2e/**"
       - "public/**"
       - "!public/data/verification/**"   # the daily scores (verify workflow) are data, not a change to test
+      - "pipeline/**"
+      - "ai_model/**"
       - "angular.json"
       - "ngsw-config.json"
       - "package.json"
@@ -36,6 +38,14 @@ jobs:
       - run: npm ci
       - name: Unit tests
         run: npx ng test --watch=false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -r pipeline/requirements.txt
+      - name: Pipeline tests
+        run: python -m pytest -q pipeline/tests
       - name: Build
         run: npx ng build
       - name: Install Chromium

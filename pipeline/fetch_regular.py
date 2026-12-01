@@ -11,6 +11,7 @@ import math
 import os
 import re
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -209,16 +210,18 @@ class RegularModel:
 
     def __init__(self, *, model_id: str, label: str, sources: list[Source], run_hours: tuple[int, ...],
                  step_hours: list[int], grid: Grid = INDIA, day1_sources: list[Source] | None = None,
-                 day1_grid: Grid | None = None, day1_reader=None) -> None:
+                 day1_grid: Grid | None = None, day1_reader=None,
+                 interp_steps: frozenset[int] | tuple[int, ...] = (), live_format: int = 7) -> None:
         self.MODEL_ID = model_id
         self.GRID = grid
         self.day1_grid = day1_grid
         self.day1_reader = day1_reader
+        self.interp_steps = frozenset(interp_steps)
         self.LABEL = label
         self.sources = sources
         self.day1_sources = day1_sources
         self.RUN_HOURS = run_hours
-        self.LIVE_FORMAT = 7           # v7 = 0.1 deg O1280 Day 1 + 6-day AIFS WebP + Copernicus 500m terrain (<800MB)
+        self.LIVE_FORMAT = live_format
         self.STEP_HOURS = step_hours
         all_sources = list(sources) + (list(day1_sources) if day1_sources else [])
         provided = {k for s in all_sources for k in s.vars} | {k for s in all_sources for w in s.winds for k in w[:2]}
@@ -226,6 +229,10 @@ class RegularModel:
         self.UNAVAILABLE_VARS = unavailable_for(provided)  # published variables this model cannot supply
         self.PRECIP_NOTE = "mm/h: mean rate over the output interval before the valid time (the model's own accumulation window)"
         self._info: dict[str, DatasetInfo] = {}
+        self._step_lock = threading.Lock()
+        self._step_cache: dict[tuple[object, int, str], dict[str, np.ndarray]] = {}
+        self._step_pending: dict[tuple[object, int, str], threading.Event] = {}
+        self._shared_anchors = frozenset(h + d for h in self.interp_steps for d in (-3, 3))
 
     def step_grid(self, step_h: int) -> Grid:
         return self.day1_grid if (self.day1_grid and step_h <= 24) else self.GRID
@@ -246,16 +253,21 @@ class RegularModel:
         return info.offsets if info else []
 
     def steps_for(self, run: datetime) -> list[int]:
-        """The wanted steps that exist in every dataset (shorter runs publish fewer steps)."""
+        """The wanted steps that exist in every dataset (interpolated 3h midpoints need both bracketing 6h steps)."""
         valid_steps: list[int] = []
         for h in self.STEP_HOURS:
             srcs = self.day1_sources if (self.day1_sources and h <= 24) else self.sources
             have = [set(self._offsets(s.dataset, run)) for s in srcs]
-            if all(h in o for o in have):
+            if h in self.interp_steps:
+                if all((h - 3) in o and (h + 3) in o for o in have):
+                    valid_steps.append(h)
+            elif all(h in o for o in have):
                 valid_steps.append(h)
         return valid_steps
 
     def precip_window_hours(self, step_h: int) -> int:
+        if step_h in self.interp_steps:
+            return 3
         if self.day1_reader and step_h <= 24:
             return 3 if step_h > 90 else 1
         src = self.day1_sources[0] if (self.day1_sources and step_h <= 24) else self.sources[0]
@@ -267,15 +279,8 @@ class RegularModel:
         valid = run + timedelta(hours=step_h)
         return f"{BUCKET_URL}/data_spatial/{dataset}/{run:%Y/%m/%d/%H}00Z/{valid:%Y-%m-%dT%H}00.om"
 
-    def read_step(self, run: datetime, step_h: int, workdir: str | None = None) -> dict[str, np.ndarray]:
-        """Download one forecast hour of every dataset and return the raw fields on the pipeline grid."""
-        target_grid = self.step_grid(step_h)
-        if self.day1_reader and step_h <= 24:
-            out = self.day1_reader(run, step_h, target_grid, workdir)
-            for key in REQUIRED_KEYS:
-                out.setdefault(key, np.full((target_grid.ny, target_grid.nx), np.nan, np.float32))
-            return out
-        active_sources = self.day1_sources if (self.day1_sources and step_h <= 24) else self.sources
+    def _read_sources(self, run: datetime, step_h: int, active_sources: list[Source],
+                      target_grid: Grid, workdir: str | None = None) -> dict[str, np.ndarray]:
         with tempfile.TemporaryDirectory(dir=workdir) as tmp:
             paths = {s.dataset: os.path.join(tmp, f"{i}.om") for i, s in enumerate(active_sources)}
             with ThreadPoolExecutor(len(paths)) as pool:
@@ -290,6 +295,71 @@ class RegularModel:
                     out[key] = data[name]
                 for u_key, v_key, speed_name, dir_name in s.winds:
                     out[u_key], out[v_key] = speed_dir_to_uv(data[speed_name], data[dir_name])
+        return out
+
+    def _read_sources_cached(self, run: datetime, step_h: int, active_sources: list[Source],
+                             target_grid: Grid, workdir: str | None = None) -> dict[str, np.ndarray]:
+        if int(step_h) not in self._shared_anchors:
+            return self._read_sources(run, step_h, active_sources, target_grid, workdir)
+        key = (run, int(step_h), target_grid.domain)
+        while True:
+            leader = False
+            with self._step_lock:
+                hit = self._step_cache.get(key)
+                if hit is not None:
+                    self._step_cache[key] = self._step_cache.pop(key)
+                    return hit
+                evt = self._step_pending.get(key)
+                if evt is None:
+                    evt = threading.Event()
+                    self._step_pending[key] = evt
+                    leader = True
+            if not leader:
+                evt.wait()
+                continue
+            try:
+                loaded = self._read_sources(run, step_h, active_sources, target_grid, workdir)
+                with self._step_lock:
+                    self._step_cache[key] = loaded
+                    while len(self._step_cache) > 8:
+                        self._step_cache.pop(next(iter(self._step_cache)))
+                return loaded
+            finally:
+                with self._step_lock:
+                    self._step_pending.pop(key, None)
+                    evt.set()
+
+    def _read_interpolated_step(self, run: datetime, step_h: int, target_grid: Grid,
+                                workdir: str | None = None) -> dict[str, np.ndarray]:
+        with ThreadPoolExecutor(2) as pair_pool:
+            fa = pair_pool.submit(self._read_sources_cached, run, step_h - 3, self.sources, target_grid, workdir)
+            fb = pair_pool.submit(self._read_sources_cached, run, step_h + 3, self.sources, target_grid, workdir)
+            a, b = fa.result(), fb.result()
+        out: dict[str, np.ndarray] = {}
+        for k in a:
+            if k == "precipitation":
+                out[k] = (0.5 * np.asarray(b[k], np.float32)).astype(np.float32)
+            else:
+                va = np.asarray(a[k], np.float32)
+                vb = np.asarray(b[k], np.float32)
+                out[k] = np.where(np.isfinite(va) & np.isfinite(vb), 0.5 * (va + vb),
+                                  np.where(np.isfinite(va), va, vb)).astype(np.float32)
+        for key in REQUIRED_KEYS:
+            out.setdefault(key, np.full((target_grid.ny, target_grid.nx), np.nan, np.float32))
+        return out
+
+    def read_step(self, run: datetime, step_h: int, workdir: str | None = None) -> dict[str, np.ndarray]:
+        """Download one forecast hour of every dataset and return the raw fields on the pipeline grid."""
+        target_grid = self.step_grid(step_h)
+        if step_h in self.interp_steps:
+            return self._read_interpolated_step(run, step_h, target_grid, workdir)
+        if self.day1_reader and step_h <= 24:
+            out = self.day1_reader(run, step_h, target_grid, workdir)
+            for key in REQUIRED_KEYS:
+                out.setdefault(key, np.full((target_grid.ny, target_grid.nx), np.nan, np.float32))
+            return out
+        active_sources = self.day1_sources if (self.day1_sources and step_h <= 24) else self.sources
+        out = dict(self._read_sources_cached(run, step_h, active_sources, target_grid, workdir))
         for key in REQUIRED_KEYS:
             out.setdefault(key, np.full((target_grid.ny, target_grid.nx), np.nan, np.float32))
         return out

@@ -47,7 +47,7 @@ export function parseViewState(hash: string): ViewState {
     view.place = { lat: place.lat, lon: place.lon, ...(name ? { name: name.slice(0, 60) } : {}) };
   }
   const cam = pair(params.get('c') ?? undefined);
-  const zoom = cam ? num(cam.rest[0], 1, 18) : null;
+  const zoom = cam ? num(cam.rest[0], 1, 19) : null;
   if (cam && zoom !== null) view.camera = { lat: cam.lat, lon: cam.lon, zoom };
   const overlays = params.get('o');
   if (overlays !== null) view.overlays = overlays.split(/[,\s+]+/).filter(o => (OVERLAYS as readonly string[]).includes(o));

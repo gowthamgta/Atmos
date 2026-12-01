@@ -148,6 +148,8 @@ interface Slot {
   bitmap: ImageBitmap | null;
   texture: WebGLTexture | null;
   failed: boolean;
+  w: number;
+  h: number;
 }
 
 export interface SatelliteLayerOptions {
@@ -285,7 +287,7 @@ export class SatelliteImageLayer implements CustomLayerInterface {
   }
 
   private async load(frame: SatelliteLayerFrame): Promise<void> {
-    const slot: Slot = { bitmap: null, texture: null, failed: false };
+    const slot: Slot = { bitmap: null, texture: null, failed: false, w: 0, h: 0 };
     this.slots.set(frame.key, slot);
     try {
       const blob = await (await fetch(frame.url)).blob();
@@ -375,14 +377,13 @@ export class SatelliteImageLayer implements CustomLayerInterface {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       slot.texture = tex;
+      slot.w = width;
+      slot.h = height;
       slot.bitmap.close();
       slot.bitmap = null;
-      this.size = [width, height];
     }
-    return slot.texture ? { texture: slot.texture, w: this.size[0], h: this.size[1] } : null;
+    return slot.texture ? { texture: slot.texture, w: slot.w, h: slot.h } : null;
   }
-
-  private size: [number, number] = [1, 1];
 
   /** The box (map units) and feather of this layer, for the picture underneath to make room: null when it cannot draw yet. */
   windowBox(): { box: [number, number, number, number]; feather: number } | null {

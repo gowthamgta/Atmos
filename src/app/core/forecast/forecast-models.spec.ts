@@ -14,6 +14,7 @@ describe('forecast model registry', () => {
 
   it('lists the pipeline models by their folder id, with global as the default', () => {
     expect(forecastModelById(DEFAULT_MODEL_ID).id).toBe('global');
+    expect(forecastModelById(DEFAULT_MODEL_ID).reachHours).toBe(240);
     expect(FORECAST_MODELS.map(m => m.id)).toEqual(['global']);
   });
 

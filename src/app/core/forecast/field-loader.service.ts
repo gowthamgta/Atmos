@@ -24,7 +24,7 @@ const RETRY_PAUSE_MS = 400;
 @Injectable({ providedIn: 'root' })
 export class FieldLoaderService {
   private static readonly MAX_CACHED = 96; // ~390 KB each once decoded (296 x 326 cells x 4 bytes), so about 37 MB at most
-  private static readonly MAX_BYTES = 360 * 1024 * 1024; // ~360 MB GPU VRAM budget (bounds large 0.1° global bitmaps on mobile)
+  private static readonly MAX_BYTES = 240 * 1024 * 1024; // ~240 MB bitmap budget alongside GPU WebGL textures
 
   private readonly catalog = inject(ForecastCatalogService);
   private readonly cache = new Map<string, ImageBitmap>();

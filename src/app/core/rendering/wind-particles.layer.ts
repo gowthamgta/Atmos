@@ -1,5 +1,6 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from 'maplibre-gl';
 import { AdaptiveCount, INSTANCE_FLOATS, ParticleSystem, ViewState, WindFrame } from '../forecast/particle-system';
+import { PendingProgram } from './gl-program';
 
 /**
  * Each particle is an instanced ribbon of TAIL_SEGMENTS pieces: its head at the particle, its tail trailing back along the way it came. The
@@ -62,6 +63,7 @@ export class WindParticlesLayer implements CustomLayerInterface {
   readonly renderingMode = '2d' as const;
 
   private map: MapLibreMap | null = null;
+  private pending: PendingProgram | null = null;
   private program: WebGLProgram | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private cornerBuf: WebGLBuffer | null = null;
@@ -116,8 +118,8 @@ export class WindParticlesLayer implements CustomLayerInterface {
 
   onAdd(map: MapLibreMap, gl: WebGL2RenderingContext): void {
     this.map = map;
-    this.program = this.link(gl, VERTEX, FRAGMENT);
-    for (const name of ['u_matrix', 'u_css', 'u_tail', 'u_half']) this.uniforms[name] = gl.getUniformLocation(this.program, name);
+    this.program = null;
+    this.pending = new PendingProgram(gl, VERTEX, FRAGMENT, 'wind-particles', ['a_corner', 'a_pos', 'a_vel', 'a_alpha', 'a_prev']);
 
     this.vao = gl.createVertexArray();
     gl.bindVertexArray(this.vao);
@@ -125,17 +127,15 @@ export class WindParticlesLayer implements CustomLayerInterface {
     this.cornerBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.cornerBuf);
     gl.bufferData(gl.ARRAY_BUFFER, RIBBON, gl.STATIC_DRAW);
-    const corner = gl.getAttribLocation(this.program, 'a_corner');
-    gl.enableVertexAttribArray(corner);
-    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
     this.instanceBuf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuf);
     gl.bufferData(gl.ARRAY_BUFFER, this.instances.byteLength, gl.DYNAMIC_DRAW);
     const stride = INSTANCE_FLOATS * 4;
-    const layout: [string, number, number][] = [['a_pos', 2, 0], ['a_vel', 2, 8], ['a_alpha', 1, 16], ['a_prev', 2, 20]];
-    for (const [name, size, offset] of layout) {
-      const loc = gl.getAttribLocation(this.program, name);
+    const layout: [number, number, number][] = [[1, 2, 0], [2, 2, 8], [3, 1, 16], [4, 2, 20]];
+    for (const [loc, size, offset] of layout) {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, offset);
       gl.vertexAttribDivisor(loc, 1);
@@ -147,14 +147,26 @@ export class WindParticlesLayer implements CustomLayerInterface {
     if (this.cornerBuf) gl.deleteBuffer(this.cornerBuf);
     if (this.instanceBuf) gl.deleteBuffer(this.instanceBuf);
     if (this.vao) gl.deleteVertexArray(this.vao);
-    if (this.program) gl.deleteProgram(this.program);
+    const handle = this.program ?? this.pending?.handle;
+    if (handle) gl.deleteProgram(handle);
+    this.pending = null;
     this.cornerBuf = this.instanceBuf = this.vao = this.program = null;
+    this.uniforms = {};
     this.map = null;
   }
 
   render(gl: WebGL2RenderingContext, options: CustomRenderMethodInput): void {
     const map = this.map;
-    if (!map || !this.program || !this.visible || !this.wind) return;
+    if (!map || !this.visible || !this.wind) return;
+    if (!this.program) {
+      const ready = this.pending?.ready();
+      if (!ready) {
+        map.triggerRepaint();
+        return;
+      }
+      this.program = ready;
+      for (const name of ['u_matrix', 'u_css', 'u_tail', 'u_half']) this.uniforms[name] = gl.getUniformLocation(ready, name);
+    }
 
     const now = performance.now();
     // the real time between frames (up to a tenth of a second: a slower device's flow keeps its speed instead of crawling; a longer gap is a
@@ -190,21 +202,5 @@ export class WindParticlesLayer implements CustomLayerInterface {
     gl.bindVertexArray(null);
 
     map.triggerRepaint(); // keep animating
-  }
-
-  private link(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram {
-    const compile = (type: number, src: string): WebGLShader => {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, src);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`wind shader: ${gl.getShaderInfoLog(shader)}`);
-      return shader;
-    };
-    const program = gl.createProgram()!;
-    gl.attachShader(program, compile(gl.VERTEX_SHADER, vs));
-    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fs));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`wind program: ${gl.getProgramInfoLog(program)}`);
-    return program;
   }
 }

@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { TestBed } from '@angular/core/testing';
+import { afterEach, describe, it, expect } from 'vitest';
 import { KARAIKAL_DWR_CONFIG, IMD_RADAR_STATIONS } from '../domain/models/radar.model';
-import { RADAR_COLOR_STOPS, sampleRadarColorRamp, removeRadialInterference, scanNotDue, pictureNotDue } from './radar.service';
+import { RADAR_COLOR_STOPS, RadarService, rainViewerDbzFromRgba, rainViewerTileCoords, sampleRadarColorRamp, removeRadialInterference, scanNotDue, pictureNotDue } from './radar.service';
+import { recolorRainViewerPixels } from './radar-field';
+import { lastHourRainFromSamples, rainRate } from './radar-sample';
 import { isObservationEligible, MAX_SCAN_AGE_MIN } from './radar-mosaic';
 
 describe('Radar Domain & Config', () => {
@@ -449,5 +452,104 @@ describe('RadarService: 75-minute freshness limit and observation gating', () =>
   it('rejects implausible future observations beyond clock skew tolerance', () => {
     expect(isObservationEligible({ epochMs: T + 2 * 60_000, source: 'radar_metadata' }, T)).toBe(true);
     expect(isObservationEligible({ epochMs: T + 15 * 60_000, source: 'radar_metadata' }, T)).toBe(false);
+  });
+});
+
+describe('RainViewer tile helpers and station switcher isolation', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('decodes transparent RainViewer pixels as null (no echo) and colored pixels into increasing dBZ', () => {
+    expect(rainViewerDbzFromRgba(0, 0, 0, 0)).toBeNull();
+    const light = rainViewerDbzFromRgba(136, 221, 238, 255)!;
+    const yellow = rainViewerDbzFromRgba(255, 238, 0, 255)!;
+    const red = rainViewerDbzFromRgba(212, 0, 0, 255)!;
+    expect(light).toBeLessThan(yellow);
+    expect(yellow).toBeLessThan(red);
+  });
+
+  it('maps lat/lng to bounded z7 Web Mercator tile coordinates and pixel offsets', () => {
+    const chennai = rainViewerTileCoords(13.08, 80.27, 7);
+    expect(chennai.z).toBe(7);
+    expect(chennai.x).toBeGreaterThanOrEqual(0);
+    expect(chennai.x).toBeLessThan(128);
+    expect(chennai.y).toBeGreaterThanOrEqual(0);
+    expect(chennai.y).toBeLessThan(128);
+    expect(chennai.px).toBeGreaterThanOrEqual(0);
+    expect(chennai.px).toBeLessThan(256);
+    expect(chennai.py).toBeGreaterThanOrEqual(0);
+    expect(chennai.py).toBeLessThan(256);
+  });
+
+  it('bypasses RainViewer tiles when switching to a single IMD station and restores them on Both', () => {
+    TestBed.configureTestingModule({ providers: [RadarService] });
+    const service = TestBed.inject(RadarService);
+    const nowSec = Math.floor(Date.now() / 1000);
+    (service as any).applyRainViewerData({
+      version: '2.0',
+      generated: nowSec,
+      host: 'https://tilecache.rainviewer.com',
+      radar: { past: [{ time: nowSec - 600, path: '/v2/radar/a' }, { time: nowSec, path: '/v2/radar/b' }] },
+    });
+
+    expect(service.useRainViewer()).toBe(true);
+    expect(service.activeTileUrl()).toContain('/v2/radar/b/');
+
+    service.showOnly('karaikal');
+    expect(service.onlyStation()).toBe('karaikal');
+    expect(service.useRainViewer()).toBe(false);
+    expect(service.activeTileUrl()).toBeNull();
+
+    service.showOnly(null);
+    expect(service.onlyStation()).toBeNull();
+    expect(service.useRainViewer()).toBe(true);
+    expect(service.activeTileUrl()).toContain('/v2/radar/b/');
+
+    service.ngOnDestroy();
+  });
+
+  it('recolors RainViewer Universal Blue pixels into Atmos radar palette and preserves convective cores', () => {
+    const px = new Uint8ClampedArray(16 * 16 * 4);
+    // center 4x4 block of intense 55 dBZ RainViewer red (#c10000 -> 193, 0, 0)
+    for (let y = 6; y < 10; y++) {
+      for (let x = 6; x < 10; x++) {
+        const o = (y * 16 + x) * 4;
+        px[o] = 193; px[o + 1] = 0; px[o + 2] = 0; px[o + 3] = 255;
+      }
+    }
+    const out = recolorRainViewerPixels(px, 16, 16);
+    // corner remains transparent
+    expect(out[3]).toBe(0);
+    // center core (7,7) maps to crimson/red-brown Atmos ramp stop (~55 dBZ -> v ~ 4.48, r > 170, g < 80, a = 255)
+    const c = (7 * 16 + 7) * 4;
+    expect(out[c]).toBeGreaterThan(170);
+    expect(out[c + 1]).toBeLessThan(80);
+    expect(out[c + 3]).toBe(255);
+  });
+
+  it('drops neutral-grey RainViewer error placeholder tiles ("Zoom Level Not Supported") to transparent', () => {
+    const px = new Uint8ClampedArray(16 * 16 * 4);
+    for (let y = 2; y < 14; y++) {
+      for (let x = 2; x < 14; x++) {
+        const o = (y * 16 + x) * 4;
+        // Dark translucent badge (0,0,0,140) with white glyph pixels (255,255,255,255)
+        const white = y === 8 && x >= 5 && x <= 10;
+        px[o] = white ? 255 : 0;
+        px[o + 1] = white ? 255 : 0;
+        px[o + 2] = white ? 255 : 0;
+        px[o + 3] = white ? 255 : 140;
+      }
+    }
+    const out = recolorRainViewerPixels(px, 16, 16);
+    expect(out.every(v => v === 0)).toBe(true);
+  });
+
+  it('integrates last-hour rain from timed RainViewer dBZ samples using Z-R', () => {
+    const t0 = Date.UTC(2026, 10, 29, 12, 0, 0);
+    const samples = [0, 10, 20, 30, 40, 50, 60].map(m => ({ timeMs: t0 + m * 60_000, dbz: 35 }));
+    const mm = lastHourRainFromSamples(samples, 200);
+    expect(mm).not.toBeNull();
+    expect(mm!).toBeCloseTo(rainRate(35, 200), 1);
   });
 });

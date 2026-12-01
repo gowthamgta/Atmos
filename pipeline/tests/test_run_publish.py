@@ -86,3 +86,47 @@ def test_the_variables_made_across_steps_are_not_judged_by_their_steps(published
         assert vid in manifest["vars"], vid
         assert (run_dir / vid).is_dir(), vid
 
+
+def test_day1_high_resolution_is_preserved_in_derived_accumulations(tmp_path, monkeypatch):
+    from encode import decode_field
+
+    grid_lo = Grid(10.0, 10.5, 78.0, 78.5, 0.25, "test-domain")   # 3x3 coarse (h > 24)
+    grid_hi = Grid(10.0, 10.5, 78.0, 78.5, 0.1, "test-domain")    # 6x6 fine (h <= 24)
+
+    class MixedModel(FakeModel):
+        MODEL_ID = "mixed"
+        STEP_HOURS = [0, 24, 48]
+        GRID = grid_lo
+
+        def step_grid(self, h):
+            return grid_hi if h <= 24 else grid_lo
+
+        def read_step(self, run, h, workdir=None):
+            g = self.step_grid(h)
+            arr = np.zeros((g.ny, g.nx), np.float32)
+            # checker peak inside day-1 fine grid at center pixel (2, 2)
+            t2m = np.full((g.ny, g.nx), 25.0, np.float32)
+            if h == 0:
+                t2m[2, 2] = 40.0
+            elif h == 24:
+                arr[2, 2] = 10.0
+            raw = {
+                "temperature_2m": t2m, "dew_point_2m": t2m - 5,
+                "wind_u_component_10m": arr, "wind_v_component_10m": arr, "wind_gusts_10m": arr + 2,
+                "pressure_msl": arr + 101300, "precipitation": arr, "cloud_cover": arr + 10,
+                "cape": arr, "total_column_integrated_water_vapour": arr + 30,
+            }
+            return raw
+
+    monkeypatch.setitem(R.MODELS, "mixed", MixedModel())
+    monkeypatch.setattr(sys, "argv", ["run.py", "--model", "mixed", "--out", str(tmp_path), "--force"])
+    assert R.main() == 0
+    run_dir = tmp_path / "mixed" / "20261013T00Z"
+
+    # raintot at h=24 and tmax24 at h=0 must keep the native 6x6 shape and sharp 40°C peak
+    tmax_arr = decode_field((run_dir / "tmax24" / "000.png").read_bytes(), R.C.VARS["tmax24"].lo, R.C.VARS["tmax24"].hi)
+    assert tmax_arr.shape == (grid_hi.ny, grid_hi.nx)
+    assert tmax_arr[2, 2] > 38.0
+    assert (run_dir / "rain24" / "000.png").exists()
+    assert (run_dir / "raintot" / "024.png").exists()
+

@@ -1,6 +1,6 @@
 """Download hourly IFS .om files from Open-Meteo's public bucket and cut out the India window."""
 from __future__ import annotations
-import os, tempfile
+import os, tempfile, threading
 from datetime import datetime, timedelta, timezone
 import numpy as np
 import omfiles
@@ -32,6 +32,7 @@ _ifs025_bbox: tuple[float, float, float, float] | None = None
 LIVE_FORMAT = 8
 # Steps whose pressure levels could not be read in this process. A run with any of them is published as incomplete, so the
 # next scheduled run builds it again (see run.py) instead of the empty levels staying live for twelve hours.
+_STATE_LOCK = threading.Lock()
 _level_gaps: set[int] = set()
 _level_error = ""       # the first reason a step's levels could not be read (published in latest.json, for diagnosis)
 
@@ -78,12 +79,14 @@ def _levels_published(run: datetime) -> bool:
 
 
 def incomplete_reason() -> str:
-    return _level_error
+    with _STATE_LOCK:
+        return _level_error
 
 
 def incomplete_steps() -> list[int]:
     """Steps of the run just built whose pressure levels are empty (none when everything was read)."""
-    return sorted(_level_gaps)
+    with _STATE_LOCK:
+        return sorted(_level_gaps)
 
 
 def file_url(run: datetime, step_h: int) -> str:
@@ -100,16 +103,24 @@ def _levels_aloft(run: datetime, step_h: int, tmp: str, target_grid: fetch_regul
     global _ifs025_bbox
     empty = {name: np.full((target_grid.ny, target_grid.nx), np.nan, np.float32) for name in LEVEL_RAW_KEYS}
     try:
-        if _ifs025_bbox is None:
-            _ifs025_bbox = fetch_regular.dataset_info("ecmwf_ifs025").bbox
+        with _STATE_LOCK:
+            bbox = _ifs025_bbox
+        if bbox is None:
+            bbox = fetch_regular.dataset_info("ecmwf_ifs025").bbox
+            with _STATE_LOCK:
+                if _ifs025_bbox is None:
+                    _ifs025_bbox = bbox
+                else:
+                    bbox = _ifs025_bbox
         path = os.path.join(tmp, "aloft.om")
         download(fetch_regular.RegularModel.file_url("ecmwf_ifs025", run, step_h), path)
-        return fetch_regular.read_dataset_vars(path, list(LEVEL_RAW_KEYS), _ifs025_bbox, target_grid)
+        return fetch_regular.read_dataset_vars(path, list(LEVEL_RAW_KEYS), bbox, target_grid)
     except Exception as e:  # noqa: BLE001 - a missing optional dataset must not stop the run
         print(f"  pressure levels unavailable for +{step_h} h: {e}")
         global _level_error
-        _level_gaps.add(step_h)
-        _level_error = _level_error or f"+{step_h} h: {type(e).__name__}: {e}"[:300]
+        with _STATE_LOCK:
+            _level_gaps.add(step_h)
+            _level_error = _level_error or f"+{step_h} h: {type(e).__name__}: {e}"[:300]
         return empty
 
 

@@ -1,0 +1,6 @@
+# Optional dependencies for offline neural training (ai_model/) and DEM/satellite builders
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+tifffile>=2024.1
+imagecodecs>=2024.1
+pyproj>=3.6

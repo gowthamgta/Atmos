@@ -1,6 +1,6 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { isPhone } from '../ui/device-profile';
-import { GlobalTerrainMeta, TERRAIN_BASE, bitmaskHasTile, decodeTileBitmask } from '../forecast/terrain.service';
+import { GlobalTerrainMeta, TERRAIN_BASE, TERRARIUM_URL_TEMPLATE, bitmaskHasTile, decodeTileBitmask } from '../forecast/terrain.service';
 
 const TILE_PX = 256;
 const RETRY_MS = 30_000;
@@ -16,22 +16,30 @@ export function getAdaptiveGlobalZ(mapZoom: number): number {
   return 5;                       // ~4 km (instant low-res overview)
 }
 
-/** GLSL snippet for zoom-adaptive self-hosted Copernicus 500 m WebP tiles (R,G = elevation over u_globalDemEnc, B = land fraction). */
+/** GLSL snippet for zoom-adaptive global ~1 km elevation tiles (AWS Mapzen Terrarium PNGs or self-hosted WebPs). */
 export const GLOBAL_TERRAIN_TILE_GLSL = `
 uniform sampler2DArray u_gTiles;
 uniform sampler2D u_gTileMap;
 uniform int u_hasGlobalTiles;
+uniform int u_gTerrarium;
 uniform float u_gTileCountGlobal;
 uniform vec2 u_gTileOrigin;
 uniform ivec2 u_gTileGrid;
 uniform float u_gMPerPx;
 
-float decodeGlobalTileElev(vec4 c) {
+float decodeGlobalTileElev(vec4 c, float coarseLand) {
+  if (u_gTerrarium == 1) {
+    float r = floor(c.r * 255.0 + 0.5);
+    float g = floor(c.g * 255.0 + 0.5);
+    float b = floor(c.b * 255.0 + 0.5);
+    float rawE = (r * 256.0 + g + b / 256.0) - 32768.0;
+    return (rawE <= 0.0 && coarseLand < 0.5) ? 0.0 : rawE;
+  }
   float q = floor(c.r * 255.0 + 0.5) * 256.0 + floor(c.g * 255.0 + 0.5);
   return u_globalDemEnc.x + q / 65535.0 * (u_globalDemEnc.y - u_globalDemEnc.x);
 }
 
-TerrainSample globalTileSample(vec2 vMerc, float lat) {
+TerrainSample globalTileSample(vec2 vMerc, float lat, float coarseLand) {
   if (u_hasGlobalTiles == 0) return TerrainSample(vec2(0.0), vec4(0.0), 0.0, vec2(0.0), 0.0);
   vec2 merc = vec2(fract(vMerc.x), clamp(vMerc.y, 0.0, 0.999999));
   vec2 tileF = merc * u_gTileCountGlobal;
@@ -56,16 +64,18 @@ TerrainSample globalTileSample(vec2 vMerc, float lat) {
   vec4 c01 = texelFetch(u_gTiles, ivec3(clamp(i0 + ivec2(0, 1), ivec2(0), hi), slot), 0);
   vec4 c11 = texelFetch(u_gTiles, ivec3(clamp(i0 + ivec2(1, 1), ivec2(0), hi), slot), 0);
 
-  float e00 = decodeGlobalTileElev(c00);
-  float e10 = decodeGlobalTileElev(c10);
-  float e01 = decodeGlobalTileElev(c01);
-  float e11 = decodeGlobalTileElev(c11);
+  float e00 = decodeGlobalTileElev(c00, coarseLand);
+  float e10 = decodeGlobalTileElev(c10, coarseLand);
+  float e01 = decodeGlobalTileElev(c01, coarseLand);
+  float e11 = decodeGlobalTileElev(c11, coarseLand);
 
-  float eN = decodeGlobalTileElev(texelFetch(u_gTiles, ivec3(clamp(i0 + ivec2(0, -1), ivec2(0), hi), slot), 0));
-  float eW = decodeGlobalTileElev(texelFetch(u_gTiles, ivec3(clamp(i0 + ivec2(-1, 0), ivec2(0), hi), slot), 0));
+  float eN = decodeGlobalTileElev(texelFetch(u_gTiles, ivec3(clamp(i0 + ivec2(0, -1), ivec2(0), hi), slot), 0), coarseLand);
+  float eW = decodeGlobalTileElev(texelFetch(u_gTiles, ivec3(clamp(i0 + ivec2(-1, 0), ivec2(0), hi), slot), 0), coarseLand);
 
   float elev = mix(mix(e00, e10, f.x), mix(e01, e11, f.x), f.y);
-  float land = mix(mix(c00.b, c10.b, f.x), mix(c01.b, c11.b, f.x), f.y);
+  float land = u_gTerrarium == 1
+    ? (elev > 1.5 ? 1.0 : (elev <= 0.0 ? (coarseLand >= 0.5 ? coarseLand : 0.0) : max(coarseLand, smoothstep(0.0, 1.5, elev))))
+    : mix(mix(c00.b, c10.b, f.x), mix(c01.b, c11.b, f.x), f.y);
 
   // Pixel spacing in metres at active zoom level
   float mPerPx = max(15.0, u_gMPerPx * max(0.15, cos(radians(lat))));
@@ -229,6 +239,7 @@ export class GlobalTerrainTileGpu {
     gl.uniform1i(u['u_gTiles'], GLOBAL_TILE_ARRAY_UNIT);
     gl.uniform1i(u['u_gTileMap'], GLOBAL_TILE_MAP_UNIT);
     gl.uniform1i(u['u_hasGlobalTiles'], on && this.activeZoom && this.keyToSlot.size > 0 ? 1 : 0);
+    gl.uniform1i(u['u_gTerrarium'], this.meta?.selfHosted ? 0 : 1);
     gl.uniform1f(u['u_gTileCountGlobal'], nTiles);
     gl.uniform2f(u['u_gTileOrigin'], this.lastOriginX, this.lastOriginY);
     gl.uniform2i(u['u_gTileGrid'], Math.max(1, this.lastCols), Math.max(1, this.lastRows));
@@ -280,9 +291,13 @@ export class GlobalTerrainTileGpu {
   }
 
   private hasTile(z: number, tx: number, ty: number): boolean {
-    if (!this.meta?.selfHosted) return false;
-    const bm = this.bitmasks.get(z);
-    return bm ? bitmaskHasTile(bm, z, tx, ty) : false;
+    if (!this.meta) return false;
+    if (this.meta.selfHosted) {
+      const bm = this.bitmasks.get(z);
+      return bm ? bitmaskHasTile(bm, z, tx, ty) : false;
+    }
+    const n = 1 << z;
+    return tx >= 0 && ty >= 0 && tx < n && ty < n;
   }
 
   private fetchTile(gl: WebGL2RenderingContext, z: number, tx: number, ty: number, key: string, visible: Set<string>): void {
@@ -290,7 +305,11 @@ export class GlobalTerrainTileGpu {
     this.pending.add(key);
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
-    fetch(`${TERRAIN_BASE}/tiles/${z}/${tx}/${ty}.webp`, {
+    const url = this.meta?.selfHosted
+      ? `${TERRAIN_BASE}/tiles/${z}/${tx}/${ty}.webp`
+      : TERRARIUM_URL_TEMPLATE.replace('{z}', String(z)).replace('{x}', String(tx)).replace('{y}', String(ty));
+    fetch(url, {
+      mode: this.meta?.selfHosted ? 'same-origin' : 'cors',
       signal: controller?.signal,
     })
       .finally(() => {

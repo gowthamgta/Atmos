@@ -14,6 +14,7 @@ import { FORECAST_BOX } from '../../core/forecast/derived-fields';
 import type * as maplibregl from 'maplibre-gl';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { loadMapLibre } from '../../core/map/maplibre-lazy';
+import { ensureRainViewerProtocol, toStyledRainViewerTileUrl } from '../../core/map/rainviewer-protocol';
 import { MapLayerService, LayerConfig } from '../../core/services/map-layer.service';
 import { RadarDisplayFrame, RadarService } from '../../core/services/radar.service';
 import { StormTracksService } from '../../core/services/storm-tracks.service';
@@ -283,6 +284,7 @@ export class MapComponent implements OnInit, OnDestroy {
     // the map library comes in its own file, after the page has drawn
     const ml = await loadMapLibre();
     if (this.destroyed) return;
+    ensureRainViewerProtocol(ml);
     if (typeof ml.setWorkerUrl === 'function') {
       ml.setWorkerUrl('/maplibre-gl-worker.mjs');
     }
@@ -500,11 +502,16 @@ export class MapComponent implements OnInit, OnDestroy {
 
   private radarLayer: RadarFieldLayer | null = null;
 
+  private removeRainViewerLayer(): void {
+    if (!this.map) return;
+    if (this.map.getLayer('rainviewer-radar-layer')) this.map.removeLayer('rainviewer-radar-layer');
+    if (this.map.getSource('rainviewer-radar-source')) this.map.removeSource('rainviewer-radar-source');
+  }
+
   private removeRadarLayer(): void {
-    if (this.map) {
-      if (this.map.getLayer('rainviewer-radar-layer')) this.map.removeLayer('rainviewer-radar-layer');
-      if (this.map.getSource('rainviewer-radar-source')) this.map.removeSource('rainviewer-radar-source');
-      if (this.radarLayer && this.map.getLayer(this.radarLayer.id)) this.map.removeLayer(this.radarLayer.id);
+    this.removeRainViewerLayer();
+    if (this.map && this.radarLayer && this.map.getLayer(this.radarLayer.id)) {
+      this.map.removeLayer(this.radarLayer.id);
     }
     this.radarLayer = null;
   }
@@ -523,14 +530,19 @@ export class MapComponent implements OnInit, OnDestroy {
     }
 
     if (tileUrl) {
+      if (this.radarLayer && this.map.getLayer(this.radarLayer.id)) this.map.removeLayer(this.radarLayer.id);
+      this.radarLayer = null;
+      const styledTileUrl = toStyledRainViewerTileUrl(tileUrl);
       const sourceId = 'rainviewer-radar-source';
       const layerId = 'rainviewer-radar-layer';
       const existingSource = this.map.getSource(sourceId) as any;
       if (!existingSource) {
         this.map.addSource(sourceId, {
           type: 'raster',
-          tiles: [tileUrl],
+          tiles: [styledTileUrl],
           tileSize: 256,
+          maxzoom: 7,
+          bounds: [-180, -85.051129, 180, 85.051129],
           attribution: '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>'
         });
         this.map.addLayer({
@@ -539,11 +551,12 @@ export class MapComponent implements OnInit, OnDestroy {
           source: sourceId,
           paint: {
             'raster-opacity': this.radarService.radarOpacity(),
+            'raster-resampling': 'linear',
             'raster-fade-duration': 150
           }
         }, this.observationAnchorId());
       } else {
-        existingSource.setTiles([tileUrl]);
+        existingSource.setTiles([styledTileUrl]);
         if (this.map.getLayer(layerId)) {
           this.map.setPaintProperty(layerId, 'raster-opacity', this.radarService.radarOpacity());
         }
@@ -551,6 +564,12 @@ export class MapComponent implements OnInit, OnDestroy {
       return;
     }
 
+    this.removeRainViewerLayer();
+    if (!mosaic) {
+      if (this.radarLayer && this.map.getLayer(this.radarLayer.id)) this.map.removeLayer(this.radarLayer.id);
+      this.radarLayer = null;
+      return;
+    }
     if (!this.radarLayer) {
       this.radarLayer = new RadarFieldLayer();
       this.radarLayer.setOpacity(this.radarService.radarOpacity());
@@ -1006,6 +1025,7 @@ export class MapComponent implements OnInit, OnDestroy {
     const radarLayer = layers.find(l => l.id === 'radar');
     const wasRadarActive = this.isRadarActive;
     this.isRadarActive = radarLayer?.active ?? true;
+    this.map.setMaxZoom(this.satelliteOn() ? SATELLITE_MAX_ZOOM : MAP_MAX_ZOOM);
     if (!this.isRadarActive && wasRadarActive) {
       this.radarService.clearHover();
     }

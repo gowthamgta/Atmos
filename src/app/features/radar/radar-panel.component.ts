@@ -24,8 +24,8 @@ const FRESHNESS_LABEL: Record<string, string> = {
         <header>
           <span class="live" aria-hidden="true"></span>
           <div class="heading">
-            <strong>RainViewer radar</strong>
-            <span class="sub full-only">Live global weather radar</span>
+            <strong>{{ panelTitle() }}</strong>
+            <span class="sub full-only">{{ panelSubtitle() }}</span>
             <span class="sub compact-only" [attr.data-state]="freshness()">{{ compactStatus() }}</span>
           </div>
           <button type="button" class="icon-btn" (click)="refresh()" [disabled]="refreshing()" aria-label="Refresh radar" title="Refresh radar">
@@ -67,7 +67,9 @@ const FRESHNESS_LABEL: Record<string, string> = {
           <div class="scale full-only">
             @for (t of legendTicks(); track t) { <span>{{ t }}</span> }
           </div>
-          <p class="aloft-note full-only">See-through faint echoes: the radars see them only from 2 km or more up, so that rain may not reach the ground.</p>
+          @if (!isRainViewer()) {
+            <p class="aloft-note full-only">See-through faint echoes: the radars see them only from 2 km or more up, so that rain may not reach the ground.</p>
+          }
         </div>
         <app-lightning-key class="full-only" />
       </section>
@@ -168,6 +170,16 @@ export class RadarPanelComponent {
     if (this.allOff()) return 'All radars off';
     if (age === null) return 'Syncing…';
     return `Updated ${this.agoText()}`;
+  });
+  protected readonly isRainViewer = computed(() =>
+    this.radar.activeTileUrl() !== null ||
+    (this.radar.onlyStation() === null && this.radar.compositeMosaic()?.stationId === 'rainviewer-global')
+  );
+  protected readonly panelTitle = computed(() => this.isRainViewer() ? 'RainViewer radar' : 'IMD Doppler radar');
+  protected readonly panelSubtitle = computed(() => {
+    const id = this.radar.onlyStation();
+    if (!id) return this.isRainViewer() ? 'Live global weather radar' : 'Karaikal & Chennai DWR';
+    return this.stations.find(s => s.id === id)?.name ?? 'IMD Doppler radar';
   });
   protected readonly active = computed(() => this.layers.layers().some(l => l.id === 'radar' && l.active));
 

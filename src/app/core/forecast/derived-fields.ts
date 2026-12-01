@@ -145,7 +145,8 @@ export function rainMmToSeverity(mm: number): number {
 export function extremeConsensus(rain24Fields: readonly Float32Array[], grid: ForecastGrid = INDIA_GRID): Float32Array {
   const n = grid.nx * grid.ny;
   const out = new Float32Array(n).fill(NaN);
-  if (rain24Fields.length < 2) return out;
+  if (rain24Fields.length === 0) return out;
+  const minModels = rain24Fields.length >= 2 ? 2 : 1;
   const envelopes = rain24Fields.map(f => smoothNeighbourhoodMax(f, grid.nx, grid.ny));
   const scratch = new Float64Array(envelopes.length);
   for (let i = 0; i < n; i++) {
@@ -159,11 +160,15 @@ export function extremeConsensus(rain24Fields: readonly Float32Array[], grid: Fo
         sumProb += p;
       }
     }
-    if (count < 2) continue;
+    if (count < minModels) continue;
     const valid = scratch.subarray(0, count).sort();
-    const secondHighestProb = valid[count - 2];
-    const meanProb = sumProb / count;
-    out[i] = Math.min(100, Math.max(0, 0.6 * meanProb + 0.4 * secondHighestProb));
+    if (count === 1) {
+      out[i] = Math.min(100, Math.max(0, valid[0]));
+    } else {
+      const secondHighestProb = valid[count - 2];
+      const meanProb = sumProb / count;
+      out[i] = Math.min(100, Math.max(0, 0.6 * meanProb + 0.4 * secondHighestProb));
+    }
   }
   return out;
 }

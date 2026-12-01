@@ -137,6 +137,8 @@ export interface SatelliteDataFrame {
 interface Slot {
   bitmap: ImageBitmap | null;
   texture: WebGLTexture | null;
+  w: number;
+  h: number;
 }
 
 export interface DataLayerStyle {
@@ -167,7 +169,6 @@ export class SatelliteDataLayer implements CustomLayerInterface {
   private position = 0;
   private opacity = 1;
   private style: DataLayerStyle = { mode: 0, custom: [] };
-  private size: [number, number] = [1, 1];
   private lut: WebGLTexture | null = null;
   private lutFor = '';
   private holeBox: GeoBounds | null = null;
@@ -209,7 +210,7 @@ export class SatelliteDataLayer implements CustomLayerInterface {
   }
 
   private async load(frame: SatelliteDataFrame): Promise<void> {
-    const slot: Slot = { bitmap: null, texture: null };
+    const slot: Slot = { bitmap: null, texture: null, w: 0, h: 0 };
     this.slots.set(frame.key, slot);
     try {
       const blob = await (await fetch(frame.url)).blob();
@@ -277,10 +278,11 @@ export class SatelliteDataLayer implements CustomLayerInterface {
     this.gl = null;
   }
 
-  private textureOf(gl: WebGL2RenderingContext, frame: SatelliteDataFrame): WebGLTexture | null {
+  private textureOf(gl: WebGL2RenderingContext, frame: SatelliteDataFrame): { texture: WebGLTexture; w: number; h: number } | null {
     const slot = this.slots.get(frame.key);
     if (!slot) return null;
     if (!slot.texture && slot.bitmap) {
+      const { width, height } = slot.bitmap;
       const tex = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -291,12 +293,13 @@ export class SatelliteDataLayer implements CustomLayerInterface {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      this.size = [slot.bitmap.width, slot.bitmap.height];
+      slot.w = width;
+      slot.h = height;
       slot.texture = tex;
       slot.bitmap.close();
       slot.bitmap = null;
     }
-    return slot.texture;
+    return slot.texture ? { texture: slot.texture, w: slot.w, h: slot.h } : null;
   }
 
   /** Windy's infrared colours for this data's temperature scale, made once. */
@@ -342,14 +345,14 @@ export class SatelliteDataLayer implements CustomLayerInterface {
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, a);
+    gl.bindTexture(gl.TEXTURE_2D, a.texture);
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, next ?? a);
+    gl.bindTexture(gl.TEXTURE_2D, next ? next.texture : a.texture);
     gl.uniformMatrix4fv(u['u_matrix'], false, options.defaultProjectionData.mainMatrix as unknown as Float32List);
     gl.uniform1i(u['u_a'], 0);
     gl.uniform1i(u['u_b'], 1);
     gl.uniform4f(u['u_box'], mercatorUnitX(b.west), mercatorUnitY(b.north), mercatorUnitX(b.east), mercatorUnitY(b.south));
-    gl.uniform2i(u['u_size'], this.size[0], this.size[1]);
+    gl.uniform2i(u['u_size'], a.w, a.h);
     gl.uniform1f(u['u_mixB'], next ? frac : 0);
     gl.uniform1i(u['u_hasB'], next ? 1 : 0);
     gl.uniform1f(u['u_opacity'], this.opacity);

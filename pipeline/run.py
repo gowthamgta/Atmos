@@ -261,28 +261,50 @@ def main() -> int:
             print(f"{args.model}: no data at any step for {', '.join(sorted(empty))}; not published", flush=True)
         base_g = grid_of(fetcher)
         base_shape = (base_g.ny, base_g.nx)
-        rates_base = {h: _align_shape(arr, base_shape) for h, arr in rates.items()}
-        temps_base = {h: _align_shape(arr, base_shape) for h, arr in temps.items()}
-        # rain over the next 24 h from each step (no data where the run ends before that)
-        accumulated = forward_accumulation(rates_base, {h: fetcher.precip_window_hours(h) for h in rates_base})
-        for h, field in accumulated.items():
-            sg = step_grid(fetcher, h)
-            write(os.path.join(run_dir, "rain24", f"{h:03d}.{ext}"), _encode_for(fetcher, "rain24", _align_shape(field, (sg.ny, sg.nx))))
-        # Calibrated probability of precipitation of the next 24 h (0 to 100 %)
-        for h, field in accumulated.items():
-            sg = step_grid(fetcher, h)
-            prob = rain_mm_to_probability(_align_shape(field, (sg.ny, sg.nx)))
-            write(os.path.join(run_dir, "extreme", f"{h:03d}.{ext}"), _encode_for(fetcher, "extreme", prob))
+        all_hours = sorted(set(rates) | set(temps))
+        shape_of = {h: (step_grid(fetcher, h).ny, step_grid(fetcher, h).nx) for h in all_hours}
+        extra_shapes = sorted({s for s in shape_of.values() if s != base_shape})
+        pub_ids = {v.id for v in published_vars(fetcher)}
+        has_tmin, has_tmax = "tmin24" in pub_ids, "tmax24" in pub_ids
+
+        def _compute_derived(target_shape: tuple[int, int], cutoff_h: int | None = None):
+            r_sub = {h: _align_shape(arr, target_shape) for h, arr in rates.items() if cutoff_h is None or h <= cutoff_h}
+            t_sub = {h: _align_shape(arr, target_shape) for h, arr in temps.items() if cutoff_h is None or h <= cutoff_h}
+            w_sub = {h: fetcher.precip_window_hours(h) for h in r_sub}
+            return (
+                forward_accumulation(r_sub, w_sub),
+                cumulative_accumulation(r_sub, w_sub),
+                forward_extreme(t_sub, np.fmin) if has_tmin else {},
+                forward_extreme(t_sub, np.fmax) if has_tmax else {},
+            )
+
+        accum_by_shape: dict[tuple[int, int], dict[int, np.ndarray]] = {}
+        cumul_by_shape: dict[tuple[int, int], dict[int, np.ndarray]] = {}
+        tmin_by_shape: dict[tuple[int, int], dict[int, np.ndarray]] = {}
+        tmax_by_shape: dict[tuple[int, int], dict[int, np.ndarray]] = {}
+        accum_by_shape[base_shape], cumul_by_shape[base_shape], tmin_by_shape[base_shape], tmax_by_shape[base_shape] = _compute_derived(base_shape)
+        for s in extra_shapes:
+            max_h = max(h for h, hs in shape_of.items() if hs == s)
+            accum_by_shape[s], cumul_by_shape[s], tmin_by_shape[s], tmax_by_shape[s] = _compute_derived(s, cutoff_h=max_h + 30)
+
+        # rain over the next 24 h from each step & calibrated probability
+        for h in sorted(accum_by_shape[base_shape]):
+            s = shape_of[h]
+            field = accum_by_shape.get(s, accum_by_shape[base_shape]).get(h, accum_by_shape[base_shape][h])
+            write(os.path.join(run_dir, "rain24", f"{h:03d}.{ext}"), _encode_for(fetcher, "rain24", field))
+            write(os.path.join(run_dir, "extreme", f"{h:03d}.{ext}"), _encode_for(fetcher, "extreme", rain_mm_to_probability(field)))
         # total rain from the start of the run to each step
-        for h, field in cumulative_accumulation(rates_base, {h: fetcher.precip_window_hours(h) for h in rates_base}).items():
-            sg = step_grid(fetcher, h)
-            write(os.path.join(run_dir, "raintot", f"{h:03d}.{ext}"), _encode_for(fetcher, "raintot", _align_shape(field, (sg.ny, sg.nx))))
+        for h in sorted(cumul_by_shape[base_shape]):
+            s = shape_of[h]
+            field = cumul_by_shape.get(s, cumul_by_shape[base_shape]).get(h, cumul_by_shape[base_shape][h])
+            write(os.path.join(run_dir, "raintot", f"{h:03d}.{ext}"), _encode_for(fetcher, "raintot", field))
         # lowest and highest temperature over the next 24 h from each step, for the models that publish them
-        for vid, reduce in (("tmin24", np.fmin), ("tmax24", np.fmax)):
-            if vid in {v.id for v in published_vars(fetcher)}:
-                for h, field in forward_extreme(temps_base, reduce).items():
-                    sg = step_grid(fetcher, h)
-                    write(os.path.join(run_dir, vid, f"{h:03d}.{ext}"), _encode_for(fetcher, vid, _align_shape(field, (sg.ny, sg.nx))))
+        for vid, by_shape in (("tmin24", tmin_by_shape), ("tmax24", tmax_by_shape)):
+            if by_shape[base_shape]:
+                for h in sorted(by_shape[base_shape]):
+                    s = shape_of[h]
+                    field = by_shape.get(s, by_shape[base_shape]).get(h, by_shape[base_shape][h])
+                    write(os.path.join(run_dir, vid, f"{h:03d}.{ext}"), _encode_for(fetcher, vid, field))
     except BaseException:
         shutil.rmtree(run_dir, ignore_errors=True)  # never deploy a half-written run
         raise

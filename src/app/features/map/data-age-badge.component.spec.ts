@@ -18,7 +18,7 @@ describe('data age badge', () => {
   });
 
   it('flags a radar with no picture, but not while it is still loading or when every radar is off', () => {
-    expect(dataAgeMessage({ ...base, radarOn: true })).toBe('Radar: no picture from IMD right now');
+    expect(dataAgeMessage({ ...base, radarOn: true })).toBe('Radar: no picture right now');
     expect(dataAgeMessage({ ...base, radarOn: true, radarSyncing: true })).toBeNull();
     expect(dataAgeMessage({ ...base, radarOn: true, radarAnyShown: false })).toBeNull();
   });

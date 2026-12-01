@@ -173,6 +173,7 @@ export class ForecastInspectorService {
     const regGrid = manifest.grid;
     const isGlobal = manifest.model === 'global' || regGrid.step * regGrid.nx >= 359;
     const useRegional = !isGlobal && lat <= regGrid.latMax && lat >= regGrid.latMin && lon >= regGrid.lonMin && lon <= regGrid.lonMax && inForecastBox(lat, lon);
+    const useCatalogLoader = isGlobal || useRegional;
     const activeManifest = isGlobal ? manifest : (useRegional ? manifest : await this.globalForecast.ensureManifest());
     if (!activeManifest) {
       this.point.set(null); // outside the forecast domain and no global run live yet
@@ -191,7 +192,7 @@ export class ForecastInspectorService {
     this.armStale(my);
     let answered = false;
     try {
-      const times = useRegional ? this.catalog.validTimes() : activeManifest.steps.map(s => Date.parse(s.valid));
+      const times = useCatalogLoader ? this.catalog.validTimes() : activeManifest.steps.map(s => Date.parse(s.valid));
       const { a, b, mix } = bracketSteps(times, time);
       const hA = activeManifest.steps[a].h;
       const hB = activeManifest.steps[b].h;
@@ -204,7 +205,7 @@ export class ForecastInspectorService {
         ? [hit.place]
         : await Promise.all([
             this.districts.lookup(lat, lon),
-            this.terrain.ensureLoaded().then(() => useRegional ? this.terrain.prepareAt(lat, lon) : this.terrain.prepareGlobalAt(lat, sampleLon)).catch(() => null),
+            this.terrain.ensureLoaded().then(() => this.terrain.prepareAt(lat, sampleLon)).catch(() => null),
           ]);
       const values: Record<string, number> = hit ? { ...hit.values } : {};
       const missing = wanted.filter(id => !(id in values));
@@ -216,7 +217,7 @@ export class ForecastInspectorService {
           if (!info) {
             values[id] = NaN;
           } else {
-            const [bmpA, bmpB] = useRegional
+            const [bmpA, bmpB] = useCatalogLoader
               ? await Promise.all([this.loader.get(id, hA, 'low'), this.loader.get(id, hB, 'low')])
               : await Promise.all([this.globalForecast.getField(id, hA), this.globalForecast.getField(id, hB)]);
             if (!bmpA || !bmpB) {
@@ -236,9 +237,11 @@ export class ForecastInspectorService {
         })
       );
       if (my !== this.token) return;
-      const ground = hit?.ground ?? this.terrain.pointTerrain(lat, sampleLon, useRegional ? this.catalog.model().groundKm : 28, activeManifest.grid);
-      const isGlobalLand = !useRegional && !place.district && !place.state && (ground?.landFine ?? 0) >= 0.25 && !this.label();
-      const rev = hit ? hit.rev : (isGlobalLand ? await this.placeSearch.reverse(lat, sampleLon).catch(() => null) : null);
+      const stepDeg = stepGrid(activeManifest, hA).step;
+      const groundKm = stepDeg < 0.15 ? 9 : Math.max(useRegional ? this.catalog.model().groundKm : 28, Math.round(stepDeg * 111));
+      const ground = hit?.ground ?? this.terrain.pointTerrain(lat, sampleLon, groundKm, activeManifest.grid);
+      const needsReverse = !place.district && !place.state && !this.label() && (ground?.landFine === undefined || ground.landFine >= 0.25);
+      const rev = hit ? hit.rev : (needsReverse ? await this.placeSearch.reverse(lat, sampleLon).catch(() => null) : null);
       if (my !== this.token) return;
       this.pointValuesCache = { key: pointCacheKey, values: { ...values }, place, ground, rev };
       // the two layers worked out in the browser: the rain in the chosen period, and the category every model agrees on
@@ -251,7 +254,7 @@ export class ForecastInspectorService {
           const s = bracketSteps(times, t);
           const h1 = activeManifest.steps[s.a].h;
           const h2 = activeManifest.steps[s.b].h;
-          const [x, y] = useRegional
+          const [x, y] = useCatalogLoader
             ? await Promise.all([this.loader.get('raintot', h1), this.loader.get('raintot', h2)])
             : await Promise.all([this.globalForecast.getField('raintot', h1), this.globalForecast.getField('raintot', h2)]);
           if (!x || !y) return NaN;

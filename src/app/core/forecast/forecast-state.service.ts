@@ -19,9 +19,9 @@ import {
 /** Which forecast layer is shown, at what time, and playback state. */
 function initialRelief(): boolean {
   try {
-    return typeof localStorage === 'undefined' || localStorage.getItem(RELIEF_CHOICE_KEY) !== 'off';
+    return typeof localStorage !== 'undefined' && localStorage.getItem(RELIEF_CHOICE_KEY) === 'on';
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -65,7 +65,7 @@ export class ForecastStateService {
   /** The weather station markers on the map (SYNOP stations, observed; click one for its readings). Off by default. */
   /** The thin district lines on the map (the state and country outlines always stay). Off by default. */
   readonly districtLines = signal(false);
-  /** Terrain relief shading of the colour layers and the basemap, on by default (unless saved off in localStorage). */
+  /** Terrain relief shading of the basemap hillshade, off by default (unless saved on in localStorage). */
   readonly relief = signal(initialRelief());
   /** The timeline, legend and click inspector are active whenever any forecast overlay is on. */
   readonly forecastActive = computed(() => this.activeLayerId() !== null || this.windParticles() || this.isobars());

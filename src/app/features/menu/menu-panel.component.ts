@@ -59,7 +59,7 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
                   <h3 id="h-obs">Observed</h3>
                   <div class="obs">
                     <button type="button" class="tile" [class.active]="radarActive()" [attr.aria-pressed]="radarActive()" (click)="toggleRadar()" title="IMD radar: what is falling now (observed, not a forecast)">
-                      <app-icon name="radar" [size]="20" /><span class="tile-name">Radar</span><span class="tile-sub">IMD · live</span>
+                      <app-icon name="radar" [size]="20" /><span class="tile-name">Radar</span><span class="tile-sub">RainViewer · IMD</span>
                     </button>
                     <button type="button" class="tile" [class.active]="satelliteActive()" [attr.aria-pressed]="satelliteActive()" (click)="toggleSatellite()" title="Live global satellite mosaic, HRV Cloud RGB & infrared">
                       <app-icon name="satellite" [size]="20" /><span class="tile-name">Satellite</span><span class="tile-sub">15 min</span>
@@ -227,7 +227,7 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
     .find input::placeholder { color: var(--text-muted); }
     .find:focus-within { box-shadow: 0 0 0 2px var(--accent-strong); }
 
-    .obs { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
+    .obs { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); }
     .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-2) var(--sp-3); min-height: var(--tap); border-radius: var(--radius-m); border: 0; background: var(--surface-3); color: var(--text-secondary); cursor: pointer; text-align: left; transition: background var(--t-fast); }
     .tile:hover:not(.active) { background: var(--surface-4); color: var(--text-primary); }
     .tile.active { background: var(--accent); color: var(--on-accent); }
@@ -395,8 +395,8 @@ export class MenuPanelComponent {
       : grade === 'good'
         ? 'Smooth: close to 60 frames a second, and no stutter you would notice.'
         : grade === 'fair'
-          ? 'Mostly smooth, with some stutter. Switching off Wind streaks or Terrain relief in Layers will help.'
-          : 'Rough. Switch off Wind streaks and Terrain relief in Layers, and close other tabs.';
+          ? 'Mostly smooth, with some stutter. Switching off Wind streaks in Layers will help.'
+          : 'Rough. Switch off Wind streaks in Layers, and close other tabs.';
     return { grade, verdict, rows: [row('Animation only', t.still), row('Panning and zooming', t.moving)], device: t.device };
   });
 

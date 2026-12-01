@@ -106,6 +106,7 @@ export class ForecastMapController {
   attach(map: MapLibreMap, beforeId?: string): void {
     this.detach();
     this.map = map;
+    void this.terrain.ensureLoaded().catch(() => null);
     // Start loading global manifest only when a regional model is active (global model already loads via FieldLoaderService).
     if (this.catalog.model().id !== 'global') void this.globalForecast.ensureManifest();
     this.globalLayer = new ScalarFieldLayer('forecast-global-layer');
@@ -153,6 +154,8 @@ export class ForecastMapController {
     for (const l of [this.globalLayer, this.layer, this.windLayer]) {
       if (this.map && l && this.map.getLayer(l.id)) this.map.removeLayer(l.id);
     }
+    for (const bmp of this.rainRangeCache.values()) bmp.close();
+    this.rainRangeCache.clear();
     this.globalLayer = null;
     this.layer = null;
     this.windLayer = null;
@@ -228,17 +231,19 @@ export class ForecastMapController {
     const rangeLayer = def.id === 'raintot';               // the rain between two chosen times
     const rangeStart = this.state.rangeStartMs();          // read here so the layer redraws when the slider moves
     const rangeEnd = this.state.rangeEndMs();
-    layer.setTerrain(null, null);
-    layer.setRelief(0);
+    const terrain = this.terrain.data();
+    const relief = this.state.relief() ? RELIEF_STRENGTH : 0;
+    layer.setTerrain(terrain, null);
+    layer.setRelief(relief);
     layer.setLite(isPhone() || this.lowPower.lowPower());
     const isGlobal = !manifest || manifest.model === 'global' || manifest.grid.step * manifest.grid.nx >= 359;
     if (this.globalLayer) {
       if (isGlobal) {
         this.globalLayer.setLayer(null);
       } else {
-        this.globalLayer.setTerrain(null, null);
-        this.globalLayer.setRelief(0);
-        this.globalLayer.setLite(isPhone());
+        this.globalLayer.setTerrain(terrain, null);
+        this.globalLayer.setRelief(relief);
+        this.globalLayer.setLite(isPhone() || this.lowPower.lowPower());
         void this.updateGlobalLayer(def, time ?? Date.now(), rangeStart, rangeEnd, ++this.globalToken);
       }
     }
@@ -395,6 +400,8 @@ export class ForecastMapController {
     const rangeKey = `${manifest.model}/${manifest.run}.${manifest.build ?? ''}/raintot-range/${start}-${end}`;
     const cachedRange = this.rainRangeCache.get(rangeKey);
     if (cachedRange) {
+      this.rainRangeCache.delete(rangeKey);
+      this.rainRangeCache.set(rangeKey, cachedRange);
       const frame = { key: rangeKey, bitmap: cachedRange, grid: manifest.grid };
       layer.setGrid(manifest.grid);
       layer.setLayer(def, [info.min, info.max]);
@@ -421,8 +428,21 @@ export class ForecastMapController {
         return;
       }
       const bitmap = await encodeFieldBitmap(differenceField(atEnd, atStart), manifest.grid, minVal, maxVal);
-      if (!stillValid()) return;
+      if (!stillValid()) {
+        bitmap.close();
+        return;
+      }
+      const prevBmp = this.rainRangeCache.get(rangeKey);
+      if (prevBmp && prevBmp !== bitmap) prevBmp.close();
+      this.rainRangeCache.delete(rangeKey);
       this.rainRangeCache.set(rangeKey, bitmap);
+      while (this.rainRangeCache.size > 8) {
+        const oldestKey = this.rainRangeCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        const oldestBmp = this.rainRangeCache.get(oldestKey);
+        this.rainRangeCache.delete(oldestKey);
+        oldestBmp?.close();
+      }
       const frame = { key: rangeKey, bitmap, grid: manifest.grid };
       layer.setGrid(manifest.grid);
       layer.setLayer(def, [info.min, info.max]);
@@ -872,7 +892,7 @@ export class ForecastMapController {
     };
 
     const loadGlobal = async () => {
-      if (manifest && (manifest.model === 'global' || manifest.grid.step * manifest.grid.nx >= 359)) return undefined;
+      if (this.catalog.model().id === 'global' || (manifest && (manifest.model === 'global' || manifest.grid.step * manifest.grid.nx >= 359))) return undefined;
       const gMan = await this.globalForecast.ensureManifest();
       if (!gMan || !gMan.vars[uVar] || !gMan.vars[vVar]) return undefined;
       const gTimes = gMan.steps.map(s => Date.parse(s.valid));

@@ -74,7 +74,11 @@ export class UrlStateService {
 
   private scheduleWrite(view: ViewState): void {
     if (this.timer) clearTimeout(this.timer);
+    const scheduledHash = typeof location === 'undefined' ? '' : location.hash;
     this.timer = setTimeout(() => {
+      this.timer = null;
+      // Never overwrite the URL or saved state if an external navigation / Back button changed location.hash while waiting.
+      if (typeof location !== 'undefined' && location.hash !== scheduledHash) return;
       const text = formatViewState(view);
       try {
         localStorage.setItem(SAVED_KEY, text);

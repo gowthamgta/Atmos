@@ -57,7 +57,6 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
               <button type="button" [class.on]="sat.source() === 'rgb'" [attr.aria-pressed]="sat.source() === 'rgb'" (click)="pick('rgb')" title="Global True Colour (day) &amp; IR clouds (night) from best satellite view angles">RGB</button>
               <button type="button" [class.on]="sat.source() === 'infrared'" [attr.aria-pressed]="sat.source() === 'infrared'" (click)="pick('infrared')" title="Global cloud-top brightness temperature in Windy colours, day and night">Infrared</button>
             </div>
-            <p class="hint3d full-only">{{ ownNote }}</p>
           <div class="scan">
             <span>{{ timeLabel() }}</span>
             <span class="age">@if (sat.updatedAgoMinutes() !== null) { Updated {{ sat.updatedAgoMinutes()! < 1 ? 'just now' : sat.updatedAgoMinutes() + ' min ago' }} } @else if (sat.ageMinutes() !== null) { {{ sat.ageMinutes() }} min old } @else { Loading… }</span>
@@ -65,7 +64,6 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
           <input type="range" class="frames" min="0" [max]="Math.max(count() - 1, 0)" step="0.01" [value]="sat.position()" [disabled]="noLoop()" (input)="onFrame($event)" aria-label="Satellite time" />
           <div class="ends full-only"><span>{{ firstLabel() }}</span><span>{{ lastLabel() }}</span></div>
           @if (sat.loading()) { <div class="loading">Loading pictures…</div> }
-          @else if (historyHint()) { <div class="loading">Press play to load the last 4 hours.</div> }
         }
 
         @if (nightLegend()) {
@@ -193,7 +191,6 @@ export class SatellitePanelComponent {
   /** The picture on the map is the infrared: the colour bar explains its colours. */
   protected readonly nightLegend = computed(() => this.sat.source() === 'infrared');
   protected readonly noLoop = computed(() => this.count() < 2 && this.sat.historyRequested());
-  protected readonly historyHint = computed(() => this.count() > 0 && !this.sat.historyRequested());
   protected readonly productLabel = computed(() => (this.sat.source() === 'rgb' ? 'Cloud RGB' : 'Infrared'));
   protected readonly readoutTitle = computed(() => {
     const m = this.sat.hoverReading()?.measured;

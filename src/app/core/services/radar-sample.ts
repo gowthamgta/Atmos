@@ -30,23 +30,35 @@ export function dbzAt(frame: RadarDisplayFrame, lat: number, lon: number): numbe
 }
 
 /**
- * The radar's rain at a point over the last hour (mm): each picture's rate for the minutes until the next (at most 15), from the loop's frames and
- * the live picture. Null without enough pictures to cover most of the hour.
+ * Rain at a point over the last hour (mm) from timed dBZ samples (one rate per interval up to 15 min) and Z = a R^1.6.
+ * Returns null without enough samples covering at least 40 minutes.
  */
-export function lastHourRain(frames: readonly RadarDisplayFrame[], lat: number, lon: number, a: number): number | null {
-  const timed = frames.filter(f => f.timeMs !== null).sort((x, y) => x.timeMs! - y.timeMs!);
+export function lastHourRainFromSamples(samples: readonly { timeMs: number; dbz: number | null }[], a = MARSHALL_PALMER_A): number | null {
+  const timed = samples.slice().sort((x, y) => x.timeMs - y.timeMs);
   if (timed.length < 3) return null;
-  const end = timed[timed.length - 1].timeMs!;
+  const end = timed[timed.length - 1].timeMs;
   const start = end - 3_600_000;
   let mm = 0;
   let covered = 0;
   for (let i = 0; i < timed.length - 1; i++) {
-    const t = timed[i].timeMs!;
+    const t = timed[i].timeMs;
     if (t < start) continue;
-    const minutes = Math.min((timed[i + 1].timeMs! - t) / 60_000, 15);
+    const minutes = Math.min((timed[i + 1].timeMs - t) / 60_000, 15);
     covered += minutes;
-    const dbz = dbzAt(timed[i], lat, lon);
+    const dbz = timed[i].dbz;
     if (dbz !== null) mm += rainRate(dbz, a) * (minutes / 60);
   }
   return covered >= 40 ? mm : null;
+}
+
+/**
+ * The radar's rain at a point over the last hour (mm): each picture's rate for the minutes until the next (at most 15), from the loop's frames and
+ * the live picture. Null without enough pictures to cover most of the hour.
+ */
+export function lastHourRain(frames: readonly RadarDisplayFrame[], lat: number, lon: number, a: number): number | null {
+  const timed = frames
+    .filter((f): f is RadarDisplayFrame & { timeMs: number } => f.timeMs !== null)
+    .sort((x, y) => x.timeMs - y.timeMs);
+  if (timed.length < 3) return null;
+  return lastHourRainFromSamples(timed.map(f => ({ timeMs: f.timeMs, dbz: dbzAt(f, lat, lon) })), a);
 }

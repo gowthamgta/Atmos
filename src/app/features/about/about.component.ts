@@ -9,16 +9,12 @@ interface Credit {
 
 /** Credits for every data source, which the open-data providers ask to be shown. */
 const CREDITS: readonly Credit[] = [
-  { name: 'ECMWF IFS', what: 'ECMWF open data (CC BY 4.0)' },
-  { name: 'UK Met Office', what: 'Contains Met Office data' },
-  { name: 'NOAA GFS and AIGFS', what: 'NOAA open data (public domain), via Open-Meteo.com' },
-  { name: 'ECMWF AIFS', what: 'ECMWF open data (CC BY 4.0)' },
+  { name: 'Kralveth AI Global', what: 'ECMWF IFS (0.1° Day 1) & ECMWF AIFS (0.25° Days 2–10: 3-hourly to Day 5, 6-hourly to Day 10), ECMWF open data (CC BY 4.0)' },
+  { name: 'Point meteograms', what: 'ECMWF IFS/AIFS, NOAA GFS/AIGFS, UK Met Office, DWD ICON, Météo-France, JMA & GEM via Open-Meteo.com' },
   { name: 'Model files', what: 'Republished by Open-Meteo.com (CC BY 4.0)' },
-  { name: 'Radar', what: 'India Meteorological Department (IMD), observed' },
-  { name: 'Satellite', what: 'Meteosat-9 over India © EUMETSAT and Himawari-9 © JMA (via NOAA Open Data on AWS), made into pictures by our satellite workflow; cyclone tracks from ECMWF open data' },
-  { name: 'Terrain', what: 'Copernicus DEM GLO-30 (© DLR and Airbus), averaged to 90 m' },
-  { name: 'Boundaries', what: 'geoBoundaries (ODbL), from the Local Government Directory of India' },
-  { name: 'Place search', what: 'Open-Meteo geocoding (CC BY 4.0): only the text typed in the search box is sent' },
+  { name: 'Radar', what: 'RainViewer global weather radar (live mosaic) and India Meteorological Department (IMD) Karaikal & Chennai DWR' },
+  { name: 'Satellite', what: 'Global geostationary mosaic (GOES-West, GOES-East, Meteosat-0°, Meteosat-9 © EUMETSAT & Himawari-9 © JMA); cyclone tracks from ECMWF open data' },
+  { name: 'Boundaries & places', what: 'geoBoundaries (ODbL), Open-Meteo geocoding (CC BY 4.0), and BigDataCloud reverse geocoding' },
   { name: 'Base map', what: '© OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors; hillshade © Esri' },
 ];
 
@@ -37,9 +33,10 @@ const CREDITS: readonly Credit[] = [
         </header>
         <div class="scroll">
           <p>
-            A forecast map for India and the seas around it: five models (ECMWF IFS, UK Met Office, NOAA GFS and AIGFS, ECMWF
-            AIFS), with temperature and humidity adjusted to the 90 m terrain where the grid allows. A personal, non-commercial project;
-            forecasts are model output and not a safety warning, so follow IMD for official alerts.
+            A global interactive weather map powered by Kralveth AI (ECMWF IFS 0.1° Day 1 &amp; ECMWF AIFS 0.25° Days 2–10), multi-model
+            point meteograms via Open-Meteo, RainViewer global radar (with IMD Karaikal &amp; Chennai DWR fallback), and global
+            geostationary satellite imagery. A personal, non-commercial project; forecasts are model output and not a safety warning,
+            so follow official national meteorological agencies for alerts.
           </p>
           <h2>Keyboard</h2>
           <ul class="keys">

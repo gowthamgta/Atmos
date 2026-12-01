@@ -87,7 +87,7 @@ export function firstNumber(text: string | undefined): number | null {
                 }
               </div>
             }
-            <div class="when">{{ timeLabel() }} · {{ sel.lat.toFixed(2) }}°N, {{ sel.lon.toFixed(2) }}°E@if (p.elevationM !== null) { · {{ p.elevationM.toFixed(0) }} m }@if (p.surfaceType) { · {{ p.surfaceType }} }</div>
+            <div class="when">{{ timeLabel() }} · {{ sel.lat >= 0 ? sel.lat.toFixed(2) + '°N' : (-sel.lat).toFixed(2) + '°S' }}, {{ sel.lon >= 0 ? sel.lon.toFixed(2) + '°E' : (-sel.lon).toFixed(2) + '°W' }}@if (p.elevationM !== null) { · {{ p.elevationM.toFixed(0) }} m }@if (p.surfaceType) { · {{ p.surfaceType }} }</div>
 
             @if (outlook.days().length) {
               <ul class="days" aria-label="Next days">
@@ -123,7 +123,7 @@ export function firstNumber(text: string | undefined): number | null {
                     } @else {
                       <div class="row" [class.on]="row.id === layerRow()">
                         <dt>{{ row.label }}</dt>
-                        <dd>{{ row.text }}@if (row.terrainAdjusted) { <span class="adj" title="Adjusted to 90 m terrain">▲</span> }</dd>
+                        <dd>{{ row.text }}@if (row.terrainAdjusted) { <span class="adj" title="Adjusted to 1 km global terrain">▲</span> }</dd>
                       </div>
                     }
                   }
@@ -131,7 +131,7 @@ export function firstNumber(text: string | undefined): number | null {
               } @else {
                 <div class="note busy" role="status"><span class="spinner" aria-hidden="true"></span>Reading every value… {{ inspector.progress().done }} of {{ inspector.progress().total }}</div>
               }
-              @if (adjusted()) { <p class="footer">▲ adjusted to 90 m terrain.</p> }
+              @if (adjusted()) { <p class="footer">▲ adjusted to 1 km global terrain.</p> }
             }
 
             <button type="button" class="runline" (click)="panels.toggle('models')" [attr.aria-expanded]="panels.open() === 'models'" aria-haspopup="dialog" [title]="runTitle()">
@@ -281,8 +281,8 @@ export class PlaceCardComponent {
     if (p.district) return p.district;
     if (p.state) return p.state;
     if (p.placeName) return p.placeName;
-    if (p.landFine !== undefined && p.landFine !== null && p.landFine >= 0.25) return 'Land';
-    return 'Open sea';
+    if (p.landFine !== undefined && p.landFine !== null) return p.landFine >= 0.25 ? 'Land' : 'Open sea';
+    return 'Selected point';
   });
   protected readonly subtitle = computed(() => {
     const p = this.inspector.point();
@@ -366,8 +366,8 @@ export class PlaceCardComponent {
     const p = this.inspector.point();
     if (p?.modelId === 'global') {
       return this.globalIsDay1()
-        ? `ECMWF IFS (0.1°) · Run ${p.run ?? ''} · Global 9 km Day 1 forecast with terrain downscaling`
-        : `ECMWF AIFS (0.25°) · Run ${p.run ?? ''} · Global 25 km forecast with terrain downscaling`;
+        ? `ECMWF IFS (0.1°) · Run ${p.run ?? ''} · Global 9 km Day 1 forecast`
+        : `ECMWF AIFS (0.25°) · Run ${p.run ?? ''} · Global 25 km forecast`;
     }
     const info = this.runInfo();
     if (!info?.published) return 'Forecast model';

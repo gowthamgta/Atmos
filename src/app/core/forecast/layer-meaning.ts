@@ -114,7 +114,7 @@ export const LAYER_GUIDES: Record<string, LayerGuide> = {
     summary: 'Air temperature 2 m above ground',
     low: 'Cold / Mild',
     high: 'Hot / Heatwave',
-    guideText: 'Standard shaded air temperature. Downscaled using 90 m terrain elevations to reflect real mountain and valley temperatures.',
+    guideText: 'Standard shaded air temperature. Downscaled globally using ~1 km terrain elevations to reflect real mountain and valley temperatures.',
   },
   feels: {
     summary: 'Apparent feels-like temperature',

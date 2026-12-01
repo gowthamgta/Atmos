@@ -38,15 +38,15 @@ export const PAGES = 'https://gowthamgta.github.io/Atmos';
 
 export const FORECAST_MODELS: readonly ForecastModelDef[] = [
   {
-    id: 'global', label: 'Kralveth AI', short: 'Kralveth AI', resolution: 'Kralveth AI: 9 km (0.1°) Day 1 + 25 km Days 2–6 worldwide full-bundle forecast',
+    id: 'global', label: 'Kralveth AI', short: 'Kralveth AI', resolution: 'Kralveth AI: 9 km (0.1°) Day 1 · 3-hourly Days 2–5 & 6-hourly Days 6–10 (25 km AIFS) worldwide',
     gridKm: 25, groundKm: 28, baseUrl: `${PAGES}/global`, centre: 'Kralveth', ai: true,
-    datasets: ['ecmwf_ifs025', 'ecmwf_aifs025_single'], apiId: 'ecmwf_ifs025', reachHours: 144,
+    datasets: ['ecmwf_ifs025', 'ecmwf_aifs025_single'], apiId: 'ecmwf_ifs025', reachHours: 240,
   },
 ];
 
 export const DEFAULT_MODEL_ID = FORECAST_MODELS[0].id;
 
-/** Worldwide forecast definition (ECMWF 9km Day 1 + ECMWF AIFS 25km Days 2–5). */
+/** Worldwide forecast definition (ECMWF 9km Day 1 + ECMWF AIFS 25km: 3-hourly Days 2–5 & 6-hourly Days 6–10). */
 export const GLOBAL_MODEL_DEF: ForecastModelDef = FORECAST_MODELS[0];
 
 export function forecastModelById(id: string): ForecastModelDef {

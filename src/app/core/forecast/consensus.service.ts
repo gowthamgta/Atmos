@@ -57,7 +57,8 @@ export class ConsensusService {
     }
     const parts = await Promise.all(FORECAST_MODELS.map(m => this.field(m, 'rain24', timeMs).catch(() => null)));
     const used = parts.flatMap((p, i) => (p ? [{ label: FORECAST_MODELS[i].label, values: p }] : []));
-    if (used.length < 2) {
+    const minRequired = FORECAST_MODELS.length >= 2 ? 2 : 1;
+    if (used.length < minRequired) {
       this.models.set([]);
       this.last = null;
       return null;

@@ -320,3 +320,83 @@ def test_cumulative_and_forward_accumulation_agree_over_the_same_hours():
     fwd = D.forward_accumulation(rates, windows)
     cum = D.cumulative_accumulation(rates, windows)
     assert np.allclose(cum[24] - cum[0], fwd[0]) and np.allclose(cum[48] - cum[24], fwd[24])
+
+
+def test_global_model_horizon_and_3h_aifs_interpolation_schedule():
+    g = models_regular.GLOBAL
+    assert g.LIVE_FORMAT == 8
+    assert g.STEP_HOURS == list(range(0, 121, 3)) + list(range(126, 241, 6))
+    assert len(g.STEP_HOURS) == 61 and g.STEP_HOURS[-1] == 240
+    assert g.interp_steps == frozenset(range(27, 120, 6))
+
+
+def test_interpolated_aifs_midpoints_conserve_rainfall_and_deduplicate_reads():
+    from datetime import datetime, timezone
+
+    small_grid = FR.Grid(10.0, 10.25, 78.0, 78.25, 0.25, "test-interp-0.25")
+    day1_grid = FR.Grid(10.0, 10.2, 78.0, 78.2, 0.1, "test-interp-0.1")
+    read_calls = []
+
+    def fake_read_sources(run, step_h, active_sources, target_grid, workdir=None):
+        read_calls.append((step_h, target_grid.domain))
+        z = np.zeros((target_grid.ny, target_grid.nx), np.float32)
+        temps = {24: 20.0, 30: 26.0, 36: 22.0}
+        rain_6h = {24: 0.0, 30: 12.0, 36: 6.0}
+        return {
+            "temperature_2m": z + temps[step_h],
+            "relative_humidity_2m": z + 70.0,
+            "pressure_msl": z + 101200.0,
+            "precipitation": z + rain_6h[step_h],
+            "cloud_cover": z + 50.0,
+            "wind_u_component_10m": z + (4.0 if step_h == 24 else 8.0),
+            "wind_v_component_10m": z + 0.0,
+            "wind_gusts_10m": z + 10.0,
+            "cape": z + 100.0,
+            "total_column_integrated_water_vapour": z + 40.0,
+        }
+
+    m = FR.RegularModel(
+        model_id="global-test",
+        label="Test",
+        run_hours=(0,),
+        step_hours=[24, 27, 30, 33, 36],
+        grid=small_grid,
+        sources=[FR.Source("ecmwf_aifs025_single", {})],
+        day1_sources=[FR.Source("ecmwf_ifs025", {})],
+        day1_grid=day1_grid,
+        day1_reader=lambda *a, **k: pytest.fail("day1_reader must not be called for AIFS midpoint steps"),
+        interp_steps=frozenset({27, 33}),
+        live_format=8,
+    )
+    m._info = {
+        "ecmwf_ifs025": FR.DatasetInfo(datetime(2026, 11, 29, 0, tzinfo=timezone.utc), [24.0], (0, 0, 1, 1)),
+        "ecmwf_aifs025_single": FR.DatasetInfo(datetime(2026, 11, 29, 0, tzinfo=timezone.utc), [24.0, 30.0], (0, 0, 1, 1)),
+    }
+    assert m.steps_for(None) == [24, 27, 30]  # 33 & 36 dropped without upstream 36
+
+    m._info["ecmwf_aifs025_single"] = FR.DatasetInfo(datetime(2026, 11, 29, 0, tzinfo=timezone.utc), [24.0, 30.0, 36.0], (0, 0, 1, 1))
+    assert m.steps_for(None) == [24, 27, 30, 33, 36]
+    assert m.precip_window_hours(27) == 3 and m.precip_window_hours(30) == 6
+
+    m._read_sources = fake_read_sources
+    rates, windows = {}, {}
+    run = datetime(2026, 11, 29, 0, tzinfo=timezone.utc)
+    for h in (27, 30, 33, 36):
+        raw = m.read_step(run, h)
+        d = D.derive(raw, m.precip_window_hours(h), small_grid.lat_max)
+        rates[h] = d["precip"]
+        windows[h] = m.precip_window_hours(h)
+        if h == 27:
+            assert np.allclose(d["t2m"], 23.0)
+            assert np.allclose(d["u10"], 6.0)
+            assert np.allclose(d["precip"], 2.0)  # 12 mm / 6 h = 2 mm/h throughout [24, 30]
+
+    # Step 24 must have come from AIFS (grid 0.25), and 30 & 36 were each downloaded once across 27, 30, 33, 36
+    assert read_calls.count((30, small_grid.domain)) == 1
+    assert read_calls.count((36, small_grid.domain)) == 1
+
+    # Add step 24 baseline rate and verify 24 -> 36 cumulative rainfall matches native 6h AIFS (12 + 6 = 18 mm)
+    rates[24] = np.zeros_like(rates[30])
+    windows[24] = 6
+    cum = D.cumulative_accumulation(rates, windows)
+    assert np.allclose(cum[30], 12.0) and np.allclose(cum[36], 18.0)

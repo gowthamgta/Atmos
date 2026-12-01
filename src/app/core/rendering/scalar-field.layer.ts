@@ -270,16 +270,17 @@ void main() {
   bool usedGlobalTile = false;
 
   if (hasGlobalT) {
+    vec2 fineBase = terrainAtEnc(u_demGlobal, u_globalFineGrid, u_globalFineSize, lat, lon, u_globalDemEnc);
     model = u_grid.z < 0.15
-      ? terrainAtEnc(u_demGlobal, u_globalFineGrid, u_globalFineSize, lat, lon, u_globalDemEnc)
+      ? fineBase
       : terrainAtEnc(u_demGlobalModel, u_globalModelGrid, u_globalModelSize, lat, lon, u_globalDemEnc);
-    TerrainSample gts = globalTileSample(v_merc, lat);
+    TerrainSample gts = globalTileSample(v_merc, lat, fineBase.y);
     if (gts.valid > 0.5) {
       usedGlobalTile = true;
       fineGround = gts.ground;
       if (u_relief > 0.0) fineSlope = gts.slope;
     } else {
-      fineGround = terrainAtEnc(u_demGlobal, u_globalFineGrid, u_globalFineSize, lat, lon, u_globalDemEnc);
+      fineGround = fineBase;
       if (u_relief > 0.0) fineSlope = slopeAtEnc(u_demGlobal, u_globalFineGrid, u_globalFineSize, lat, lon, u_globalDemEnc);
     }
   }
@@ -422,7 +423,7 @@ const UNIFORMS = [
   'u_smoothGrid', 'u_smoothSize', 'u_modelGrid', 'u_modelSize', 'u_demEnc', 'u_terrainOn', 'u_groundOnNodes', 'u_terrainBox',
   'u_magnitude', 'u_terrainMode', 'u_relief', 'u_levelHeight', 'u_lite', 'u_cubic', 'u_hwLinear', 'u_sunParams', 'u_hasTime',
   'u_demGlobal', 'u_demGlobalModel', 'u_globalFineGrid', 'u_globalFineSize', 'u_globalModelGrid', 'u_globalModelSize', 'u_globalDemEnc', 'u_hasGlobalTerrain',
-  'u_gTiles', 'u_gTileMap', 'u_hasGlobalTiles', 'u_gTileCountGlobal', 'u_gTileOrigin', 'u_gTileGrid', 'u_gMPerPx',
+  'u_gTiles', 'u_gTileMap', 'u_hasGlobalTiles', 'u_gTileCountGlobal', 'u_gTileOrigin', 'u_gTileGrid', 'u_gMPerPx', 'u_gTerrarium',
   'u_tiles', 'u_tileMap', 'u_tileCount', 'u_tileOrigin', 'u_tilePx',
 ];
 
@@ -442,7 +443,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
   private lutTex: WebGLTexture | null = null;
   private uniforms: Uniforms = {};
   private readonly textures = new Map<string, WebGLTexture>(); // insertion order = LRU order
-  private static readonly MAX_TEXTURES = 28;
+  private static readonly MAX_TEXTURES = 16;
   private decodeInitDone = false;
   private hwLinear = false;
   private decodeProg: WebGLProgram | null = null;
@@ -500,7 +501,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
   setTerrain(data: TerrainData | null, modelBitmap: ImageBitmap | null): void {
     if (this.terrain === data && this.modelBitmap === modelBitmap) return;
     if (this.terrain !== data) {
-      this.tiles.setTerrain(data, this.gl);   // new terrain: the tiles held are dropped
+      this.tiles.setTerrain(data?.smooth ? data : null, this.gl);   // new terrain: the tiles held are dropped
       this.globalTiles.setMeta(data?.meta?.global);
     }
     this.terrain = data;
@@ -625,7 +626,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     const texA2 = magnitude ? this.textureFor(gl, this.frameA2!, this.enc2) : null;
     const texB2 = magnitude ? (this.frameB2!.key === this.frameA2!.key ? texA2 : this.textureFor(gl, this.frameB2!, this.enc2)) : null;
     if (this.lutFor !== def) this.uploadLut(gl, def);
-    if (this.terrain && this.smoothUploadedFor !== this.terrain) {
+    if (this.terrain?.smooth && this.smoothUploadedFor !== this.terrain) {
       this.uploadTerrainImage(gl, this.demSmoothTex, this.terrain.smooth);
       this.smoothUploadedFor = this.terrain;
     }
@@ -639,7 +640,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       this.modelUploaded = this.modelBitmap;
     }
     this.tiles.update(gl);
-    const terrainOn = !!this.terrain && this.smoothUploadedFor === this.terrain && this.modelUploaded !== null && this.tiles.ready;
+    const terrainOn = !!this.terrain?.smooth && this.smoothUploadedFor === this.terrain && this.modelUploaded !== null && this.tiles.ready;
     const hasGlobalT = !!this.terrain?.meta.global && this.globalUploadedFor === this.terrain;
     if (hasGlobalT) this.globalTiles.update(gl);
     const terrainMode = (terrainOn || hasGlobalT) && def.terrain ? TERRAIN_MODE_CODE[def.terrain] : 0;
@@ -771,8 +772,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, buildPaletteLut(def.stops));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    const wrapS = this.grid && this.grid.step * this.grid.nx >= 359 ? gl.REPEAT : gl.CLAMP_TO_EDGE;
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrapS);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     this.lutFor = def;
   }
@@ -925,7 +925,8 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     const tex = this.fieldTexture(gl, frame.bitmap);
     this.textures.set(frame.key, tex);
     const inUse = [this.frameA, this.frameB, this.frameA2, this.frameB2];
-    while (this.textures.size > ScalarFieldLayer.MAX_TEXTURES) {
+    const maxTextures = this.lite ? 8 : ScalarFieldLayer.MAX_TEXTURES;
+    while (this.textures.size > maxTextures) {
       const oldest = this.textures.keys().next().value as string;
       if (inUse.some(f => f?.key === oldest)) break;
       gl.deleteTexture(this.textures.get(oldest)!);

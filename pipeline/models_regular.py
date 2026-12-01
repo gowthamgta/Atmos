@@ -64,7 +64,7 @@ COARSE_GRID = Grid(C.IFS_LAT_MIN, C.IFS_LAT_MAX, C.IFS_LON_MIN, C.IFS_LON_MAX, 0
 # every step each forecast publishes (Open-Meteo): GFS hourly to +120 h then 3-hourly to +384 h, of which every 3 h to +120 h and every
 # 6 h after; AIGFS every 6 h to +384 h; AIFS every 6 h to +360 h. The map takes the first 10 days of each (the owner, 4 Nov 2026: the
 # forecast site was 838 MB of GitHub Pages' 1 GB; days 11 to 16 were about 95 MB). A run built shorter just publishes the steps it has.
-MAP_REACH_H = 144
+MAP_REACH_H = 240
 # ECMWF AIFS: runs for 6 days (144 h) with a 6-hour step interval (25 steps / +144 h)
 AIFS_FULL_REACH_H = 144
 AIFS_STEPS = list(range(0, AIFS_FULL_REACH_H + 1, 6))
@@ -84,10 +84,11 @@ def _read_global_day1_ifs(run, step_h: int, target_grid: Grid, workdir: str | No
     import fetch_ifs
     return fetch_ifs.read_step_grid(run, step_h, target_grid, workdir=workdir)
 
-# Active regular models: AIFS (for blend input) and GLOBAL (Kralveth AI: 0.1deg Day 1 + 0.25deg Days 2-6 worldwide full bundle)
+# Active regular models: AIFS (for blend input) and GLOBAL (Kralveth AI: 0.1deg Day 1 + 3h interp Days 2-5 + 6h Days 6-10)
 GLOBAL_GRID = Grid(-85.0, 85.0, -180.0, 179.75, 0.25, "global-0.25")
 GLOBAL_DAY1_GRID = Grid(-85.0, 85.0, -180.0, 179.9, 0.1, "global-0.1-day1")
-GLOBAL_STEPS = list(range(0, 25, 3)) + list(range(30, 145, 6))
+GLOBAL_INTERP_STEPS = frozenset(range(27, 120, 6))
+GLOBAL_STEPS = list(range(0, 121, 3)) + list(range(126, 241, 6))
 GLOBAL_VARS = (
     ["temperature_2m", "relative_humidity_2m", "pressure_msl", "precipitation", "cloud_cover", "shortwave_radiation"]
     + CLOUD_LAYERS + SURFACE_UV + LEVEL_SCALARS + level_w() + level_uv()
@@ -98,6 +99,8 @@ GLOBAL = RegularModel(
     day1_sources=[Source("ecmwf_ifs025", _SAME(GLOBAL_VARS))],
     day1_grid=GLOBAL_DAY1_GRID,
     day1_reader=_read_global_day1_ifs,
+    interp_steps=GLOBAL_INTERP_STEPS,
+    live_format=8,
 )
 
 ALL: tuple[RegularModel, ...] = (AIFS, GLOBAL)
