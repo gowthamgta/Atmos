@@ -461,12 +461,16 @@ def components_of(site: str) -> list[Component]:
 # ======================================================================================================================
 
 def build(site: str, workers: int = 4, steps_limit: int | None = None) -> str | None:
-    """Executes Kralveth AI 1km: the user's autonomous deep neural weather forecasting model."""
+    """Executes Kralveth AI 1km when torch is available, else falls back to the multi-model grid blend."""
     root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if root_dir not in sys.path:
         sys.path.insert(0, root_dir)
-    import ai_model.infer as ai_infer
-    import ai_model.config as AIC
+    try:
+        import ai_model.infer as ai_infer
+        import ai_model.config as AIC
+    except ImportError as exc:
+        print(f"blend: AI model runtime unavailable ({exc}); falling back to multimodel grid blend", flush=True)
+        return build_multimodel_grid(site, workers=workers, steps_limit=steps_limit)
     print("blend: executing Kralveth AI 1km Autonomous Neural Model...", flush=True)
     return ai_infer.build_kralveth_ai(site, reach_hours=AIC.REACH_HOURS, steps_limit=steps_limit)
 
