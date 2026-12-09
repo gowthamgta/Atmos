@@ -28,8 +28,6 @@ from typing import Dict, Tuple
 
 import numpy as np
 from PIL import Image
-import fsspec
-import tifffile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE_DIR = os.path.join(HERE, "cache", "worldcover")
@@ -89,6 +87,7 @@ def fetch_worldcover_cog_subgrid(sw_lat: int, sw_lon: int, cog_name: str, cache_
     url = f"{S3_BASE}/{cog_name}"
     tmp_tif = os.path.join(cache_dir, f"{cog_name}.tmp.tif")
     try:
+        import tifffile
         # Stream the GeoTIFF in a single HTTP request for 10x throughput over individual range seeks
         urllib.request.urlretrieve(url, tmp_tif)
         with tifffile.TiffFile(tmp_tif) as tif:

@@ -103,3 +103,66 @@ def test_tile_specs_cover_globe():
     south = min(b["south"] for _, b, _, _ in specs)
     north = max(b["north"] for _, b, _, _ in specs)
     assert (west, east, south, north) == (-180.0, 180.0, -72.5, 72.5)
+
+
+def test_mosaic_accum_matches_mosaic_best_view():
+    lat = np.linspace(-20.0, 20.0, 25)[:, None]
+    lon = np.linspace(-180.0, 180.0, 45)[None, :]
+    z1 = global_sat.sat_zenith(lat, lon, -75.2).astype(np.float32)
+    z2 = global_sat.sat_zenith(lat, lon, 45.5).astype(np.float32)
+    z2[:, :15] = 999.0
+    rgb1 = np.full((25, 45, 3), 120.0, dtype=np.float32)
+    rgb2 = np.full((25, 45, 3), 210.0, dtype=np.float32)
+    rgb2[:, :15] = np.nan
+    ir1 = np.full((25, 45), 240.0, dtype=np.float32)
+    ir2 = np.full((25, 45), 290.0, dtype=np.float32)
+    ir2[:, :15] = np.nan
+
+    ref_rgb, ref_rgb_ok = global_sat.mosaic_best_view([rgb1, rgb2], [z1, z2])
+    ref_ir, ref_ir_ok = global_sat.mosaic_best_view([ir1, ir2], [z1, z2])
+
+    acc_rgb = global_sat._MosaicAccum((25, 45, 3))
+    acc_rgb.add(rgb1, z1)
+    acc_rgb.add(rgb2, z2)
+    got_rgb, got_rgb_ok = acc_rgb.finish(is_rgb=True)
+    assert np.array_equal(got_rgb_ok, ref_rgb_ok)
+    assert np.allclose(got_rgb[got_rgb_ok], ref_rgb[got_rgb_ok], atol=1e-4)
+
+    acc_ir = global_sat._MosaicAccum((25, 45))
+    acc_ir.add(ir1, z1)
+    acc_ir.add(ir2, z2)
+    got_ir, got_ir_ok = acc_ir.finish(is_rgb=False)
+    assert np.array_equal(got_ir_ok, ref_ir_ok)
+    assert np.allclose(got_ir[got_ir_ok], ref_ir[got_ir_ok], atol=1e-4)
+
+
+def test_reproject_skips_out_of_view_sectors():
+    # Indian Ocean sector (70..110E) seen from GOES-West (-137.2) is past the horizon -> all NaN
+    lat, lon = global_sat.mercator_lat_lon_box(70.0, -20.0, 110.0, 20.0, 32, 24)
+    x_rad = np.linspace(-0.15, 0.15, 31)
+    y_rad = np.linspace(0.15, -0.15, 31)
+    cmi = np.full((31, 31), 250.0, dtype=np.float32)
+    out = global_sat.reproject_goes_to_global(
+        cmi, x_rad, y_rad, lon_0_deg=-137.2, h_m=35786023.0, r_eq=6378137.0, r_pol=6356752.31414,
+        lat=lat, lon=lon,
+    )
+    assert out.shape == (24, 32)
+    assert np.isnan(out).all()
+
+
+def test_render_patch_skips_visible_reprojection_at_night():
+    # Nighttime over India (19:00 UTC ~ 00:30 IST): sza > 89 everywhere so vis reprojection is skipped
+    t_night = datetime(2026, 12, 1, 19, 0, tzinfo=timezone.utc)
+    lat, lon = global_sat.mercator_lat_lon_box(70.0, 0.0, 90.0, 20.0, 16, 16)
+    x_rad = np.linspace(-0.15, 0.15, 31)
+    y_rad = np.linspace(0.15, -0.15, 31)
+    disk = global_sat.SatDisk(
+        name="goes-east", sub_lon=80.0,
+        vis=np.full((31, 31), 0.9, dtype=np.float16),
+        bt=np.full((31, 31), 220.0, dtype=np.float16),
+        x_rad=x_rad, y_rad=y_rad, h_m=35786023.0, r_eq=6378137.0, r_pol=6356752.31414,
+    )
+    rgb, rgb_ok, ir, ir_ok = global_sat._render_patch(lat, lon, t_night, [disk], [], [], [], want_rgb=True, want_ir=True)
+    assert rgb_ok.all() and ir_ok.all()
+    assert np.all(rgb[..., 0] == 0) and np.all(rgb[..., 1] == 0)
+    assert np.all(rgb[..., 2] > 200)

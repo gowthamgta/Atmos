@@ -18,6 +18,7 @@ import math
 import os
 import re
 import tempfile
+import threading
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -58,6 +59,10 @@ GOES_BUCKETS = (
 )
 HIMAWARI_BUCKET = "https://noaa-himawari9.s3.amazonaws.com"
 HIMAWARI_SEGMENTS = tuple(f"{i:02d}" for i in range(1, 11))
+
+# Serializes netCDF4/HDF5 and Satpy C-library opens to avoid Linux SIGSEGV/SIGBUS across worker threads
+_HDF_LOCK = threading.Lock()
+_HTTP_TIMEOUT = (10, 35)
 
 # Compatibility constants for downstream / test inspection
 LAT_MAX, LAT_MIN = NORTH, SOUTH
@@ -216,15 +221,33 @@ def reproject_goes_to_global(
     """Project any geostationary fixed-grid array onto a target (lat, lon) Web Mercator patch."""
     if lat is None or lon is None:
         lat, lon = mercator_lat_lon()
-    visible, x_out, y_out = _geostationary_xy(lat, lon, lon_0_deg, h_m, r_eq, r_pol)
+    out_h = lat.shape[0]
+    out_w = lon.shape[1] if lon.ndim == 2 else lon.shape[0]
     zen = sat_zenith(lat, lon, lon_0_deg)
+    zen_ok = zen <= max_view
+    if not zen_ok.any():
+        return np.full((out_h, out_w), np.nan, dtype=np.float32)
+
+    # Evaluate trig and bilinear lookup only on visible pixels to avoid full-tile allocations on outer/empty sectors
+    if not zen_ok.all():
+        r_idx, c_idx = np.where(zen_ok)
+        lat_sub = lat[r_idx, 0] if lat.shape[1] == 1 else lat[r_idx, c_idx]
+        lon_sub = lon[0, c_idx] if lon.shape[0] == 1 else lon[r_idx, c_idx]
+        visible, x_out, y_out = _geostationary_xy(lat_sub, lon_sub, lon_0_deg, h_m, r_eq, r_pol)
+    else:
+        r_idx = c_idx = None
+        visible, x_out, y_out = _geostationary_xy(lat, lon, lon_0_deg, h_m, r_eq, r_pol)
+
     dx = float(x_rad[1] - x_rad[0])
     dy = float(y_rad[1] - y_rad[0])
     nx = len(x_rad)
     ny = len(y_rad)
     fx = (x_out - float(x_rad[0])) / dx
     fy = (y_out - float(y_rad[0])) / dy
-    in_bounds = visible & (zen <= max_view) & (fx >= 0.0) & (fx <= nx - 1.0) & (fy >= 0.0) & (fy <= ny - 1.0)
+    in_bounds = visible & (fx >= 0.0) & (fx <= nx - 1.0) & (fy >= 0.0) & (fy <= ny - 1.0)
+    if not in_bounds.any():
+        return np.full((out_h, out_w), np.nan, dtype=np.float32)
+
     fx_s = np.where(in_bounds, fx, 0.0)
     fy_s = np.where(in_bounds, fy, 0.0)
     x0 = np.clip(np.floor(fx_s).astype(int), 0, nx - 1)
@@ -234,10 +257,10 @@ def reproject_goes_to_global(
     wx = np.clip(fx_s - x0, 0.0, 1.0)
     wy = np.clip(fy_s - y0, 0.0, 1.0)
 
-    v00 = cmi_k[y0, x0]
-    v10 = cmi_k[y0, x1]
-    v01 = cmi_k[y1, x0]
-    v11 = cmi_k[y1, x1]
+    v00 = cmi_k[y0, x0].astype(np.float32, copy=False)
+    v10 = cmi_k[y0, x1].astype(np.float32, copy=False)
+    v01 = cmi_k[y1, x0].astype(np.float32, copy=False)
+    v11 = cmi_k[y1, x1].astype(np.float32, copy=False)
 
     w00 = (1.0 - wx) * (1.0 - wy) * np.isfinite(v00)
     w10 = wx * (1.0 - wy) * np.isfinite(v10)
@@ -251,8 +274,12 @@ def reproject_goes_to_global(
         + np.where(np.isfinite(v11), v11, 0.0) * w11
     )
     valid = in_bounds & (wsum > 1e-6)
-    sampled = np.where(valid, val / np.maximum(wsum, 1e-6), np.nan)
-    return sampled.astype(np.float32)
+    sub_sampled = np.where(valid, val / np.maximum(wsum, 1e-6), np.nan).astype(np.float32)
+    if r_idx is None:
+        return sub_sampled
+    out = np.full((out_h, out_w), np.nan, dtype=np.float32)
+    out[r_idx, c_idx] = sub_sampled
+    return out
 
 
 def reproject_disk_rgb(
@@ -344,32 +371,29 @@ def _download_goes_nc(bucket: str, key: str, stride: int = 1) -> tuple[np.ndarra
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as tf:
         tmp_path = tf.name
     try:
-        r = requests.get(url, timeout=90)
+        r = requests.get(url, timeout=_HTTP_TIMEOUT)
         if not r.ok:
             return None
         with open(tmp_path, "wb") as f:
             f.write(r.content)
-        ds = xr.open_dataset(tmp_path)
-        proj = ds["goes_imager_projection"].attrs
-        arr = ds["CMI"].values[::stride, ::stride].astype(np.float32)
-        x_rad = ds["x"].values[::stride].astype(np.float64)
-        y_rad = ds["y"].values[::stride].astype(np.float64)
-        ds.close()
+        with _HDF_LOCK:
+            ds = xr.open_dataset(tmp_path)
+            proj = ds["goes_imager_projection"].attrs
+            arr = ds["CMI"].values[::stride, ::stride].astype(np.float32)
+            x_rad = ds["x"].values[::stride].astype(np.float64)
+            y_rad = ds["y"].values[::stride].astype(np.float64)
+            lon_0 = float(proj["longitude_of_projection_origin"])
+            h_m = float(proj["perspective_point_height"])
+            r_eq = float(proj["semi_major_axis"])
+            r_pol = float(proj["semi_minor_axis"])
+            ds.close()
         if x_rad[0] > x_rad[-1]:
             x_rad = x_rad[::-1]
             arr = arr[:, ::-1]
         if y_rad[0] < y_rad[-1]:
             y_rad = y_rad[::-1]
             arr = arr[::-1, :]
-        return (
-            arr,
-            x_rad,
-            y_rad,
-            float(proj["longitude_of_projection_origin"]),
-            float(proj["perspective_point_height"]),
-            float(proj["semi_major_axis"]),
-            float(proj["semi_minor_axis"]),
-        )
+        return arr, x_rad, y_rad, lon_0, h_m, r_eq, r_pol
     except Exception as e:
         print(f"global_sat: failed reading {bucket}/{key}: {e}", flush=True)
         return None
@@ -397,7 +421,8 @@ def _load_goes_disk(name: str, sub_lon: float, buckets: tuple[str, ...], now_utc
         k01 = _latest_goes_key(bucket, now_utc, "C01")
         with concurrent.futures.ThreadPoolExecutor(2) as ex:
             f_ir = ex.submit(_download_goes_nc, bucket, k13, 1)
-            f_vis = ex.submit(_download_goes_nc, bucket, k01, 1) if k01 else None
+            # Stride 1 km C01 by 2x (5424x5424, ~2 km nadir) to match C13 and global Mercator resolution with 4x less RAM
+            f_vis = ex.submit(_download_goes_nc, bucket, k01, 2) if k01 else None
             ir_res = f_ir.result()
             vis_res = f_vis.result() if f_vis else None
         if ir_res is None:
@@ -436,9 +461,10 @@ def _load_msg_cache(msg_cache: str | None) -> SatDisk | None:
 
 
 def _load_himawari_disk(now_utc: datetime) -> SatDisk | None:
-    """Download all 10 full-disk Himawari-9 B03 (vis, strided to 2 km) + B13 (2 km IR) segments."""
+    """Download all 10 full-disk Himawari-9 B03 (strided to 2 km) + B13 (2 km IR) segments without full 22k materialization."""
     try:
         from net import download_parallel
+        import dask
         from satpy import Scene
     except ImportError:
         return None
@@ -460,42 +486,42 @@ def _load_himawari_disk(now_utc: datetime) -> SatDisk | None:
                 items = [(f"{HIMAWARI_BUCKET}/{k}", os.path.join(tmp, os.path.basename(k))) for k in (k13 + k03)]
                 download_parallel(items, max_workers=12)
                 p13 = [os.path.join(tmp, os.path.basename(k)) for k in k13]
-                scn13 = Scene(reader="ahi_hsd", filenames=p13)
-                scn13.load(["B13"])
-                area = scn13["B13"].attrs["area"]
-                crs = area.crs.to_dict()
-                h_m = float(crs.get("h", 35785863.0))
-                sub_lon = float(crs.get("lon_0", 140.7))
-                r_eq = float(crs.get("a", 6378137.0))
-                r_pol = float(crs.get("b", 6356752.3))
-                x_m, y_m = area.get_proj_coords()
-                x_rad = np.asarray(x_m[0, :], dtype=np.float64) / h_m
-                y_rad = np.asarray(y_m[:, 0], dtype=np.float64) / h_m
-                bt = np.asarray(scn13["B13"].values, dtype=np.float32)
-                del scn13
+                with _HDF_LOCK, dask.config.set(scheduler="synchronous"):
+                    scn13 = Scene(reader="ahi_hsd", filenames=p13)
+                    scn13.load(["B13"])
+                    area = scn13["B13"].attrs["area"]
+                    crs = area.crs.to_dict()
+                    h_m = float(crs.get("h", 35785863.0))
+                    sub_lon = float(crs.get("lon_0", 140.7))
+                    r_eq = float(crs.get("a", 6378137.0))
+                    r_pol = float(crs.get("b", 6356752.3))
+                    # Read 1D axis vectors instead of get_proj_coords() which allocates huge 2D float64 meshgrids (~7.7 GB for B03)
+                    x_rad = np.asarray(area.projection_x_coords, dtype=np.float64) / h_m
+                    y_rad = np.asarray(area.projection_y_coords, dtype=np.float64) / h_m
+                    bt = np.asarray(scn13["B13"].values, dtype=np.float32)
+                    del scn13
 
-                vis = None
-                vx, vy = None, None
-                if len(k03) == 10:
-                    p03 = [os.path.join(tmp, os.path.basename(k)) for k in k03]
-                    scn03 = Scene(reader="ahi_hsd", filenames=p03)
-                    scn03.load(["B03"])
-                    b3 = np.asarray(scn03["B03"].values, dtype=np.float32)
-                    area03 = scn03["B03"].attrs["area"]
-                    xm3, ym3 = area03.get_proj_coords()
-                    del scn03
-                    # Stride 0.5 km B03 by 2x -> 1 km native visible (~11000x11000)
-                    stride = max(1, b3.shape[0] // (bt.shape[0] * 2))
-                    b3_1k = b3[stride // 2::stride, stride // 2::stride]
-                    vx = np.asarray(xm3[0, stride // 2::stride], dtype=np.float64) / h_m
-                    vy = np.asarray(ym3[stride // 2::stride, 0], dtype=np.float64) / h_m
-                    if vx[0] > vx[-1]:
-                        vx = vx[::-1]
-                        b3_1k = b3_1k[:, ::-1]
-                    if vy[0] < vy[-1]:
-                        vy = vy[::-1]
-                        b3_1k = b3_1k[::-1, :]
-                    vis = np.clip(b3_1k / 100.0, 0.0, 1.5).astype(np.float16)
+                    vis = None
+                    vx, vy = None, None
+                    if len(k03) == 10:
+                        p03 = [os.path.join(tmp, os.path.basename(k)) for k in k03]
+                        scn03 = Scene(reader="ahi_hsd", filenames=p03)
+                        scn03.load(["B03"])
+                        area03 = scn03["B03"].attrs["area"]
+                        # Stride 0.5 km B03 inside dask to 2 km (5500x5500) matching B13 without materializing 22k x 22k float32 (~2 GB)
+                        stride = max(1, scn03["B03"].shape[0] // bt.shape[0])
+                        b3_da = scn03["B03"].data[stride // 2::stride, stride // 2::stride]
+                        b3_sub = np.asarray(b3_da.compute(), dtype=np.float32)
+                        vx = np.asarray(area03.projection_x_coords[stride // 2::stride], dtype=np.float64) / h_m
+                        vy = np.asarray(area03.projection_y_coords[stride // 2::stride], dtype=np.float64) / h_m
+                        del scn03
+                        if vx[0] > vx[-1]:
+                            vx = vx[::-1]
+                            b3_sub = b3_sub[:, ::-1]
+                        if vy[0] < vy[-1]:
+                            vy = vy[::-1]
+                            b3_sub = b3_sub[::-1, :]
+                        vis = np.clip(b3_sub / 100.0, 0.0, 1.5).astype(np.float16)
 
                 if x_rad[0] > x_rad[-1]:
                     x_rad = x_rad[::-1]
@@ -536,11 +562,12 @@ def _fetch_gmgsi_ir(now_utc: datetime, lat: np.ndarray, lon: np.ndarray) -> np.n
                 tf.write(r2.content)
                 tmp = tf.name
             try:
-                ds = xr.open_dataset(tmp)
-                raw = ds["data"].values[0]
-                gm_lat = ds["lat"].values[:, 0]
-                gm_lon = ds["lon"].values[0, :]
-                ds.close()
+                with _HDF_LOCK:
+                    ds = xr.open_dataset(tmp)
+                    raw = ds["data"].values[0]
+                    gm_lat = ds["lat"].values[:, 0]
+                    gm_lon = ds["lon"].values[0, :]
+                    ds.close()
             finally:
                 try:
                     os.remove(tmp)
@@ -755,15 +782,56 @@ def _eumet_to_disk_inputs(
     if ir_rgba is None:
         return None, None, np.full((lat.shape[0], lon.shape[1]), 999.0, dtype=np.float32)
     ok_ir = ir_rgba[..., 3] > 20
+    if not ok_ir.any():
+        return None, None, np.full((lat.shape[0], lon.shape[1]), 999.0, dtype=np.float32)
     bt_k = np.where(ok_ir, 190.0 + (1.0 - ir_rgba[..., 0] / 255.0) * 125.0, np.nan).astype(np.float32)
     vis_arr = None
-    vis_rgba = _sample_wms_onto_grid(vis_wms, lat, lon)
-    if vis_rgba is not None:
-        cos_z = np.cos(np.radians(np.minimum(sza, SUN_CAP_ZENITH)))
-        ok_v = vis_rgba[..., 3] > 20
-        vis_arr = np.where(ok_v, (vis_rgba[..., 0] / 255.0) / cos_z * 0.90, np.nan)
+    if float(np.min(sza)) < 89.0 and vis_wms is not None:
+        vis_rgba = _sample_wms_onto_grid(vis_wms, lat, lon)
+        if vis_rgba is not None:
+            cos_z = np.cos(np.radians(np.minimum(sza, SUN_CAP_ZENITH)))
+            ok_v = vis_rgba[..., 3] > 20
+            vis_arr = np.where(ok_v, (vis_rgba[..., 0] / 255.0) / cos_z * 0.90, np.nan)
     zen = np.where(ok_ir, sat_zenith(lat, lon, sub_lon), 999.0).astype(np.float32)
     return _hrv_patch(vis_arr, bt_k, sza, twilight), bt_k, zen
+
+
+class _MosaicAccum:
+    """Streaming online minimum-zenith exponential blender numerically identical to `mosaic_best_view`."""
+
+    def __init__(self, shape: tuple[int, ...]) -> None:
+        self.min_zen = np.full(shape[:2], 999.0, dtype=np.float32)
+        self.acc = np.zeros(shape, dtype=np.float32)
+        self.wsum = np.zeros(shape[:2], dtype=np.float32)
+
+    def add(self, arr: np.ndarray, zen: np.ndarray) -> None:
+        is_rgb = arr.ndim == 3
+        finite = np.isfinite(arr).all(axis=-1) if is_rgb else np.isfinite(arr)
+        valid = (zen <= MAX_VIEW_DEG) & finite
+        if not valid.any():
+            return
+        z_eff = np.where(valid, zen, 999.0).astype(np.float32)
+        new_m = np.minimum(self.min_zen, z_eff)
+        scale = np.where(self.min_zen < 900.0, np.exp((new_m - self.min_zen) / FEATHER_DEG), 0.0).astype(np.float32)
+        w = np.where(valid, np.exp((new_m - z_eff) / FEATHER_DEG), 0.0).astype(np.float32)
+        safe = np.nan_to_num(arr, nan=0.0).astype(np.float32, copy=False)
+        if is_rgb:
+            self.acc = self.acc * scale[..., None] + safe * w[..., None]
+        else:
+            self.acc = self.acc * scale + safe * w
+        self.wsum = self.wsum * scale + w
+        self.min_zen = new_m
+
+    def finish(self, is_rgb: bool) -> tuple[np.ndarray, np.ndarray]:
+        has = self.wsum > 1e-6
+        safe_sum = np.maximum(self.wsum, 1e-6)
+        if is_rgb:
+            out = (self.acc / safe_sum[..., None]).astype(np.float32)
+            out[~has] = 0.0
+        else:
+            out = (self.acc / safe_sum).astype(np.float32)
+            out[~has] = np.nan
+        return out, has
 
 
 def _render_patch(
@@ -779,83 +847,96 @@ def _render_patch(
     gmgsi: np.ndarray | None = None,
 ) -> tuple[np.ndarray | None, np.ndarray, np.ndarray | None, np.ndarray]:
     """Render both `hrv_clouds_rgb` mosaic and calibrated Kelvin IR for one (lat, lon) grid."""
+    h, w = lat.shape[0], lon.shape[1]
     sza = sun_zenith(now_utc, lat, lon)
-    twilight = np.clip((89.0 - sza) / 5.0, 0.0, 1.0).astype(np.float32)
+    has_day = float(np.min(sza)) < 89.0
+    twilight = np.clip((89.0 - sza) / 5.0, 0.0, 1.0).astype(np.float32) if has_day else np.zeros((h, w), dtype=np.float32)
 
-    rgb_arrays: list[np.ndarray] = []
-    rgb_zeniths: list[np.ndarray] = []
-    ir_arrays: list[np.ndarray] = []
-    ir_zeniths: list[np.ndarray] = []
+    rgb_acc = _MosaicAccum((h, w, 3)) if want_rgb else None
+    ir_acc = _MosaicAccum((h, w)) if want_ir else None
+    any_ir_from_disk = False
 
     for d in disks:
         zen = sat_zenith(lat, lon, d.sub_lon).astype(np.float32)
-        bt = reproject_goes_to_global(d.bt.astype(np.float32), d.x_rad, d.y_rad, d.sub_lon, d.h_m, d.r_eq, d.r_pol, lat=lat, lon=lon)
+        if float(np.min(zen)) > MAX_VIEW_DEG:
+            continue
+        bt = reproject_goes_to_global(d.bt, d.x_rad, d.y_rad, d.sub_lon, d.h_m, d.r_eq, d.r_pol, lat=lat, lon=lon)
         ok_bt = np.isfinite(bt) & (zen <= MAX_VIEW_DEG)
         if not ok_bt.any():
             continue
         z_bt = np.where(ok_bt, zen, 999.0).astype(np.float32)
-        if want_ir:
-            ir_arrays.append(bt)
-            ir_zeniths.append(z_bt)
-        if want_rgb:
+        if ir_acc is not None:
+            ir_acc.add(bt, z_bt)
+            any_ir_from_disk = True
+        if rgb_acc is not None:
             vx = d.vis_x_rad if d.vis_x_rad is not None else d.x_rad
             vy = d.vis_y_rad if d.vis_y_rad is not None else d.y_rad
             vis = (
-                reproject_goes_to_global(d.vis.astype(np.float32), vx, vy, d.sub_lon, d.h_m, d.r_eq, d.r_pol, lat=lat, lon=lon)
-                if d.vis is not None else None
+                reproject_goes_to_global(d.vis, vx, vy, d.sub_lon, d.h_m, d.r_eq, d.r_pol, lat=lat, lon=lon)
+                if (has_day and d.vis is not None) else None
             )
             rgb = _hrv_patch(vis, bt, sza, twilight)
-            rgb_arrays.append(rgb)
-            rgb_zeniths.append(z_bt)
+            rgb_acc.add(rgb, z_bt)
+            del vis, rgb
+        del bt, ok_bt, z_bt, zen
 
     for sub_lon, vis_wms, ir_wms in eumet_layers:
-        rgb_e, bt_e, z_e = _eumet_to_disk_inputs(vis_wms, ir_wms, sub_lon, lat, lon, sza, twilight)
-        if rgb_e is not None and want_rgb:
-            rgb_arrays.append(rgb_e)
-            rgb_zeniths.append(z_e + (4.0 if any(d.sub_lon == 45.5 for d in disks) else 0.0))
-        if bt_e is not None and want_ir and not any(d.sub_lon == sub_lon for d in disks):
-            ir_arrays.append(bt_e)
-            ir_zeniths.append(z_e + 5.0)
+        rgb_e, bt_e, z_e = _eumet_to_disk_inputs(vis_wms if has_day else None, ir_wms, sub_lon, lat, lon, sza, twilight)
+        if rgb_e is not None and rgb_acc is not None:
+            rgb_acc.add(rgb_e, z_e + (4.0 if any(d.sub_lon == 45.5 for d in disks) else 0.0))
+        if bt_e is not None and ir_acc is not None and not any(d.sub_lon == sub_lon for d in disks):
+            ir_acc.add(bt_e, z_e + 5.0)
+            any_ir_from_disk = True
+        del rgb_e, bt_e, z_e
 
-    if want_ir:
-        if not ir_arrays:
+    if ir_acc is not None:
+        if not any_ir_from_disk:
             # Regional fallbacks only when no full-disk or EUMETView satellite observations were found
             for reg_dir, sub_lon in regional_dirs:
                 res = _read_regional_bt(reg_dir, lat, lon)
                 if res is not None:
                     arr_r, mask_r = res
-                    ir_arrays.append(arr_r)
-                    ir_zeniths.append(np.where(mask_r, sat_zenith(lat, lon, sub_lon), 999.0).astype(np.float32))
+                    ir_acc.add(arr_r, np.where(mask_r, sat_zenith(lat, lon, sub_lon), 999.0).astype(np.float32))
         if gmgsi is not None and np.isfinite(gmgsi).any():
-            ir_arrays.append(gmgsi)
-            ir_zeniths.append(np.where(np.isfinite(gmgsi), 78.0, 999.0).astype(np.float32))
+            ir_acc.add(gmgsi, np.where(np.isfinite(gmgsi), 78.0, 999.0).astype(np.float32))
 
-    if want_rgb and slider_fallbacks:
+    if rgb_acc is not None and slider_fallbacks:
         for disk_img, sub_lon, frac in slider_fallbacks:
             p, z = reproject_disk_rgb(disk_img, sub_lon, frac, lat, lon, h_m=(35785863.0 if sub_lon > 100 else 35786023.0))
             # Convert GeoColor brightness gently when raw visible+IR aren't loaded (fallback only)
-            rgb_arrays.append(p)
-            rgb_zeniths.append(np.where(z <= MAX_VIEW_DEG, z + 10.0, 999.0).astype(np.float32))
+            rgb_acc.add(p, np.where(z <= MAX_VIEW_DEG, z + 10.0, 999.0).astype(np.float32))
+            del p, z
 
-    rgb_out, rgb_valid = mosaic_best_view(rgb_arrays, rgb_zeniths) if (want_rgb and rgb_arrays) else (None, np.zeros(lat.shape[:1] + lon.shape[1:], dtype=bool))
-    ir_out, ir_valid = mosaic_best_view(ir_arrays, ir_zeniths) if (want_ir and ir_arrays) else (None, np.zeros(lat.shape[:1] + lon.shape[1:], dtype=bool))
+    if rgb_acc is not None and float(np.max(rgb_acc.wsum)) > 1e-6:
+        rgb_out, rgb_valid = rgb_acc.finish(is_rgb=True)
+    else:
+        rgb_out, rgb_valid = None, np.zeros((h, w), dtype=bool)
+    if ir_acc is not None and float(np.max(ir_acc.wsum)) > 1e-6:
+        ir_out, ir_valid = ir_acc.finish(is_rgb=False)
+    else:
+        ir_out, ir_valid = None, np.zeros((h, w), dtype=bool)
     return rgb_out, rgb_valid, ir_out, ir_valid
 
 
 def _gather_inputs(out_dir: str, now_utc: datetime, msg_cache: str | None = None):
     """Download calibrated full-disk visible + IR across GOES-18/19, Meteosat-9, Himawari-9, and Meteosat-0°."""
-    s = requests.Session()
-    times = _eumet_latest_times(s, ("msg_fes:ir108", "msg_iodc:ir108"))
+    with requests.Session() as s:
+        times = _eumet_latest_times(s, ("msg_fes:ir108", "msg_iodc:ir108"))
 
     msg_disk = _load_msg_cache(msg_cache)
+
+    def fetch_eumet(layer: str, w_lon: float, e_lon: float, ts: str | None):
+        with requests.Session() as thread_s:
+            return _fetch_eumet_cropped(thread_s, layer, w_lon, e_lon, ts, 2000, 1400)
+
     with concurrent.futures.ThreadPoolExecutor(6) as ex:
         f_g19 = ex.submit(_load_goes_disk, "goes-east", -75.2, ("noaa-goes19", "noaa-goes16"), now_utc)
         f_g18 = ex.submit(_load_goes_disk, "goes-west", -137.2, ("noaa-goes18",), now_utc)
         f_h9 = ex.submit(_load_himawari_disk, now_utc)
-        f_fes_vis = ex.submit(_fetch_eumet_cropped, s, "msg_fes:vis006", -76.0, 26.0, times["msg_fes:ir108"], 2000, 1400)
-        f_fes_ir = ex.submit(_fetch_eumet_cropped, s, "msg_fes:ir108", -76.0, 26.0, times["msg_fes:ir108"], 2000, 1400)
-        f_iodc_vis = None if msg_disk else ex.submit(_fetch_eumet_cropped, s, "msg_iodc:vis006", -25.0, 128.0, times["msg_iodc:ir108"], 2000, 1400)
-        f_iodc_ir = None if msg_disk else ex.submit(_fetch_eumet_cropped, s, "msg_iodc:ir108", -25.0, 128.0, times["msg_iodc:ir108"], 2000, 1400)
+        f_fes_vis = ex.submit(fetch_eumet, "msg_fes:vis006", -76.0, 26.0, times["msg_fes:ir108"])
+        f_fes_ir = ex.submit(fetch_eumet, "msg_fes:ir108", -76.0, 26.0, times["msg_fes:ir108"])
+        f_iodc_vis = None if msg_disk else ex.submit(fetch_eumet, "msg_iodc:vis006", -25.0, 128.0, times["msg_iodc:ir108"])
+        f_iodc_ir = None if msg_disk else ex.submit(fetch_eumet, "msg_iodc:ir108", -25.0, 128.0, times["msg_iodc:ir108"])
 
     disks = [d for d in (msg_disk, f_g19.result(), f_g18.result(), f_h9.result()) if d is not None]
     eumet_layers = [(0.0, f_fes_vis.result(), f_fes_ir.result())]
@@ -865,7 +946,7 @@ def _gather_inputs(out_dir: str, now_utc: datetime, msg_cache: str | None = None
     regional_dirs = [(os.path.join(out_dir, sub), lon0) for sub, lon0 in (("bt", 45.5), ("bt-h9", 140.7)) if os.path.exists(os.path.join(out_dir, sub, "index.json"))]
     slider_fallbacks: list[tuple[np.ndarray, float, float]] = []
     if not any(d.name == "himawari-9" for d in disks):
-        h9s = _fetch_slider_disk("himawari", s)
+        h9s = _fetch_slider_disk("himawari")
         if h9s is not None:
             slider_fallbacks.append((h9s, 140.7, 1354.0 / 2752.0))
     return disks, eumet_layers, regional_dirs, slider_fallbacks
@@ -925,9 +1006,16 @@ def build_global_mosaics(
                 return {"id": tid, "bounds": tb, "file": fn}
             return None
 
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        # Render RGB tiles first (2 workers to bound RSS), then drop visible bands before IR tiles
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
             if rgb_ok.any():
                 rgb_tiles_meta = [m for m in pool.map(render_rgb_tile, _tile_specs(RGB_TILE_W)) if m is not None]
+        for d in disks:
+            d.vis = None
+            d.vis_x_rad = d.vis_y_rad = None
+        eumet_layers = [(lon0, None, ir_w) for lon0, _vis_w, ir_w in eumet_layers]
+        slider_fallbacks = []
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
             if ir_ok.any():
                 ir_tiles_meta = [m for m in pool.map(render_ir_tile, _tile_specs(IR_TILE_W)) if m is not None]
 

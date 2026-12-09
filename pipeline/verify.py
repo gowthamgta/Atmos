@@ -77,7 +77,7 @@ KEEP_DAYS = 90                          # days kept in the scores file
 _RAIN_WX = re.compile(r"(?<![A-Z])(?:[-+]|VC)?(?:TS|SH)?(?:RA|DZ)")
 
 
-def get_json(url: str, params: dict, tries: int = 3):
+def get_json(url: str, params: dict, tries: int = 4):
     """The JSON answer of a GET, tried again after a pause when the service fails or the answer arrives cut short."""
     for attempt in range(1, tries + 1):
         try:
@@ -89,7 +89,7 @@ def get_json(url: str, params: dict, tries: int = 3):
                 raise FetchError(describe(url, err)) from err
             # "too many requests": the free limit counts calls a minute, so wait the minute out
             busy = isinstance(err, requests.HTTPError) and err.response is not None and err.response.status_code == 429
-            time.sleep(65 if busy else 10 * attempt)
+            time.sleep(65 if busy else 5 * attempt)
 
 
 class FetchError(RuntimeError):
