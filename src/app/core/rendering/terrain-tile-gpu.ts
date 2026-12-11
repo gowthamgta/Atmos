@@ -56,9 +56,9 @@ vec4 catmullDweights(float t) {
   );
 }
 
-// The ground, microclimate weights, and exact analytical slope from tiles held on the GPU.
+// Fast 2x2 bilinear or full 4x4 Catmull-Rom sample from tiles held on the GPU.
 // Open sea gives (0, 0, 0, 1.0). A tile not on the GPU gives valid=0.0.
-TerrainSample tileSample(float lat, float lon) {
+TerrainSample tileSampleOpt(float lat, float lon, bool fast) {
   vec2 d = vec2(lon - u_tileOrigin.x, u_tileOrigin.y - lat);
   ivec2 t = ivec2(floor(d));
   if (t.x < 0 || t.y < 0 || t.x >= u_tileCount.x || t.y >= u_tileCount.y)
@@ -70,13 +70,35 @@ TerrainSample tileSample(float lat, float lon) {
   vec2 g = clamp((d - vec2(t)) * u_tilePx - 0.5, vec2(0.0), vec2(u_tilePx - 1.0));
   ivec2 i1 = ivec2(floor(g));
   vec2 fr = g - vec2(i1);
+  ivec2 hi = ivec2(u_tilePx) - 1;
+
+  if (fast) {
+    vec2 s = fr * fr * (3.0 - 2.0 * fr);
+    float elev = 0.0;
+    float land = 0.0;
+    vec4 micro = vec4(0.0);
+    float lulc = 0.0;
+    for (int k = 0; k < 4; k++) {
+      ivec2 o = ivec2(k & 1, k >> 1);
+      ivec2 p = min(i1 + o, hi);
+      vec4 c = texelFetch(u_tiles, ivec3(p, slot), 0);
+      float w = (o.x == 1 ? s.x : 1.0 - s.x) * (o.y == 1 ? s.y : 1.0 - s.y);
+      elev += decode(c, u_demEnc) * w;
+      land += c.b * w;
+      int cls = int(c.a * 255.0 + 0.5);
+      if (cls == 50) micro.x += w;
+      else if (cls == 10 || cls == 95) micro.y += w;
+      else if (cls == 40 || cls == 90) micro.z += w;
+      else if (cls == 80) micro.w += w;
+      if ((o.x == 1) == (fr.x > 0.5) && (o.y == 1) == (fr.y > 0.5)) lulc = float(cls);
+    }
+    return TerrainSample(vec2(max(elev, 0.0), clamp(land, 0.0, 1.0)), micro, lulc, vec2(0.0), 1.0);
+  }
 
   vec4 wx = catmullWeights(fr.x);
   vec4 wy = catmullWeights(fr.y);
   vec4 dwx = catmullDweights(fr.x);
   vec4 dwy = catmullDweights(fr.y);
-
-  ivec2 hi = ivec2(u_tilePx) - 1;
 
   float elev = 0.0;
   float land = 0.0;
@@ -115,6 +137,10 @@ TerrainSample tileSample(float lat, float lon) {
   vec2 slope = vec2(dH_du / (cosLat * M_PER_DEG), -dH_dv / M_PER_DEG) * u_tilePx;
 
   return TerrainSample(vec2(max(elev, 0.0), clamp(land, 0.0, 1.0)), micro, lulc, slope, 1.0);
+}
+
+TerrainSample tileSample(float lat, float lon) {
+  return tileSampleOpt(lat, lon, false);
 }
 
 // Backwards-compatible tileTerrain helper: (metres, land fraction, lulc class, valid)

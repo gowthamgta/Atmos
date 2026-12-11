@@ -259,13 +259,19 @@ void main() {
 
   if (onGround) {
     vec2 regModel = modelGroundAt(g, lat, lon);
-    TerrainSample ts = tileSample(lat, lon);
+    TerrainSample ts = tileSampleOpt(lat, lon, u_lite == 1 || u_relief <= 0.0);
     model = regModel;
     fineGround = ts.valid > 0.5 ? ts.ground : regModel;
     fineMicro = ts.valid > 0.5 ? ts.micro : vec4(0.0);
     fineLulc = ts.valid > 0.5 ? ts.lulc : 0.0;
-    if (u_relief > 0.0 && ts.valid > 0.5) fineSlope = ts.slope;
+    if (u_relief > 0.0 && ts.valid > 0.5 && u_lite == 0) fineSlope = ts.slope;
   }
+  // Unconditional hardware derivatives for mobile u_lite relief (avoids branching artifacts and cuts 17 texture fetches to 4)
+  vec2 screenStepM = vec2(max(abs(dFdx(lon)) * M_PER_DEG * max(cos(radians(lat)), 0.15), 1.0),
+                          max(abs(dFdy(lat)) * M_PER_DEG, 1.0));
+  vec2 screenGrad = vec2(dFdx(fineGround.x) / screenStepM.x * (dFdx(lon) >= 0.0 ? 1.0 : -1.0),
+                         dFdy(fineGround.x) / screenStepM.y * (dFdy(lat) >= 0.0 ? 1.0 : -1.0));
+  if (onGround && u_lite == 1 && u_relief > 0.0) fineSlope = clamp(screenGrad, vec2(-2.0), vec2(2.0));
 
   bool hasAnyTerrain = onGround && (fineGround.y > 0.001 || fineGround.x > 0.0);
   if (hasAnyTerrain && u_terrainMode != 0) {
@@ -407,7 +413,8 @@ export class ScalarFieldLayer implements CustomLayerInterface {
   private lutTex: WebGLTexture | null = null;
   private uniforms: Uniforms = {};
   private readonly textures = new Map<string, WebGLTexture>(); // insertion order = LRU order
-  private static readonly MAX_TEXTURES = 16;
+  private readonly lutCache = new Map<string, Uint8Array>();
+  private static readonly MAX_TEXTURES = 64;
   private decodeInitDone = false;
   private hwLinear = false;
   private decodeProg: WebGLProgram | null = null;
@@ -502,6 +509,23 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     if (this.relief === strength) return;
     this.relief = strength;
     this.map?.triggerRepaint();
+  }
+
+  /** Pre-uploads a decoded field bitmap onto the GPU cache outside render() so the first switch to that layer is instant. */
+  preuploadFrame(frame: FieldFrame): void {
+    const gl = this.gl;
+    if (!gl || this.textures.has(frame.key)) return;
+    const maxTextures = this.lite ? 48 : ScalarFieldLayer.MAX_TEXTURES;
+    if (this.textures.size >= maxTextures) return;
+    const prevProg = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
+    const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
+    const prevTex0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    const tex = this.fieldTexture(gl, frame.bitmap);
+    this.textures.set(frame.key, tex);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, prevTex0);
+    gl.bindVertexArray(prevVao);
+    gl.useProgram(prevProg);
   }
 
   /**
@@ -695,9 +719,14 @@ export class ScalarFieldLayer implements CustomLayerInterface {
   }
 
   private uploadLut(gl: WebGL2RenderingContext, def: ForecastLayerDef): void {
+    let lut = this.lutCache.get(def.id);
+    if (!lut) {
+      lut = buildPaletteLut(def.stops);
+      this.lutCache.set(def.id, lut);
+    }
     gl.bindTexture(gl.TEXTURE_2D, this.lutTex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, buildPaletteLut(def.stops));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lut);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -853,7 +882,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     const tex = this.fieldTexture(gl, frame.bitmap);
     this.textures.set(frame.key, tex);
     const inUse = [this.frameA, this.frameB, this.frameA2, this.frameB2];
-    const maxTextures = this.lite ? 8 : ScalarFieldLayer.MAX_TEXTURES;
+    const maxTextures = this.lite ? 48 : ScalarFieldLayer.MAX_TEXTURES;
     while (this.textures.size > maxTextures) {
       const oldest = this.textures.keys().next().value as string;
       if (inUse.some(f => f?.key === oldest)) break;

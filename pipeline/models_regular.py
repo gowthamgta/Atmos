@@ -96,5 +96,7 @@ ICON = RegularModel(
     sources=[Source("dwd_icon", _SAME(SURFACE_CORE + SURFACE_UV + GUST_CAPE + CLOUD_LAYERS + LEVEL_SCALARS + level_uv()))],
 )
 
-# Active South India regular-grid models (paired with 9 km ECMWF IFS in run.py and blend.py)
-ALL: tuple[RegularModel, ...] = (UKMO, GFS, AIFS, ICON)
+# Open-Meteo retired the regular lat/lon `dwd_icon` S3 dataset in favor of unstructured `dwd_icon_global_native`;
+# active South India regular-grid models paired with 9 km ECMWF IFS in run.py and blend.py are UKMO, GFS, and AIFS
+# (DWD ICON remains active for point meteograms via `icon_global` API).
+ALL: tuple[RegularModel, ...] = (UKMO, GFS, AIFS)

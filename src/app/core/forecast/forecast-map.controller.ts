@@ -98,6 +98,32 @@ export class ForecastMapController {
   private static readonly ISOBAR_SOURCE = 'forecast-isobars';
   private static readonly ISOBAR_MIN_INTERVAL_MS = 150;
 
+  private readonly initialWarmEffect = effect(() => {
+    const manifest = this.catalog.manifest();
+    const time = this.state.timeMs();
+    const validTimes = this.catalog.validTimes();
+    const def = this.state.activeLayer();
+    if (this.map || !manifest || time === null || validTimes.length === 0 || !def || !manifest.vars[def.varId]) return;
+    // Start downloading initial PNGs immediately while MapLibre/tiles initialize so the first frame paints with 0 ms wait.
+    const { a, b } = bracketSteps(validTimes, time);
+    const hA = manifest.steps[a].h;
+    const hB = manifest.steps[b].h;
+    const varIds = def.varId2 ? [def.varId, def.varId2] : [def.varId];
+    for (const v of varIds) {
+      void this.loader.get(v, hA, 'high').catch(() => undefined);
+      void this.loader.get(v, hB, 'high').catch(() => undefined);
+    }
+    if (this.state.windParticles()) {
+      const [uVar, vVar] = this.state.windVars();
+      if (manifest.vars[uVar] && manifest.vars[vVar]) {
+        for (const v of [uVar, vVar]) {
+          void this.loader.get(v, hA, 'auto').catch(() => undefined);
+          void this.loader.get(v, hB, 'auto').catch(() => undefined);
+        }
+      }
+    }
+  }, { injector: this.injector });
+
   /** Mount the layers below `beforeId` (so boundaries and labels stay on top). */
   attach(map: MapLibreMap, beforeId?: string): void {
     this.detach();
@@ -287,29 +313,41 @@ export class ForecastMapController {
   }
 
   /**
-   * The other layers' pictures for the time on show, fetched in the background once the map's own are in and the browser is idle (low
-   * priority, one at a time), so switching to another layer only puts pictures already decoded onto the GPU instead of downloading them
-   * (the owner, 3 Nov 2026: a layer should show within 30 ms of being picked). Once per run and time; the derived layers (the rain period,
-   * the probability of rain) are left out: they are worked out, not fetched.
+   * Pre-fetches and pre-uploads the other layers' pictures for the active time in small background batches once the first
+   * picture is on screen, so switching to any layer paints in <16 ms from cached GPU textures without stalls.
    */
   private prefetchOtherLayers(manifest: ForecastManifest, steps: readonly number[]): void {
     const key = `${manifest.model}/${manifest.run}/${steps.join(',')}`;
     if (key === this.prefetchedFor) return;
     this.prefetchedFor = key;
-    const varIds = [...new Set(FORECAST_LAYERS.filter(l => (l.id !== 'extreme' || manifest.vars['extreme'])).flatMap(l => (l.varId2 ? [l.varId, l.varId2] : [l.varId])))]
+    const priorityOrder = ['feels', 'dew', 'u10', 'v10', 'gust', 'rh', 'precip', 'raintot', 'cape', 'msl', 'tcwv', 'vis', 'li', 'cin', 'tmin24', 'tmax24'];
+    const allVars = [...new Set(FORECAST_LAYERS.filter(l => (l.id !== 'extreme' || manifest.vars['extreme'])).flatMap(l => (l.varId2 ? [l.varId, l.varId2] : [l.varId])))]
       .filter(v => manifest.vars[v]);
+    allVars.sort((a, b) => {
+      const ia = priorityOrder.indexOf(a);
+      const ib = priorityOrder.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
     const idle = (cb: () => void) => {
       const ric = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-      if (ric) ric(cb, { timeout: 2000 });
-      else setTimeout(cb, 200);
+      if (ric) ric(cb, { timeout: 1200 });
+      else setTimeout(cb, 80);
     };
+    const prefix = `${manifest.model}/${manifest.run}`;
     const next = (i: number): void => {
-      if (i >= varIds.length || this.prefetchedFor !== key) return;
+      if (i >= allVars.length || this.prefetchedFor !== key) return;
+      const batch = allVars.slice(i, i + 2);
       idle(() => {
-        Promise.all(steps.map(h => this.loader.get(varIds[i], h, 'low'))).catch(() => undefined).finally(() => next(i + 1));
+        Promise.all(batch.flatMap(v => steps.map(h =>
+          this.loader.get(v, h, 'low').then(bitmap => {
+            if (this.prefetchedFor === key && this.layer) {
+              this.layer.preuploadFrame({ key: `${prefix}/${v}/${h}`, bitmap, grid: stepGrid(manifest, h) });
+            }
+          }).catch(() => undefined)
+        ))).finally(() => next(i + 2));
       });
     };
-    setTimeout(() => next(0), 1500); // after the first pictures and the wind are in
+    setTimeout(() => next(0), 400); // start promptly once the first view and wind particles settle
   }
   private prefetchedFor = '';
 

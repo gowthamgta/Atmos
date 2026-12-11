@@ -40,7 +40,7 @@ export const FORECAST_MODELS: readonly ForecastModelDef[] = [
   {
     id: 'blend', label: 'Kralveth Blend', short: 'Blend', resolution: '1 km high definition, South India and its seas',
     gridKm: 1, groundKm: 9, baseUrl: `${PAGES}/blend`, centre: 'Kralveth', ai: false,
-    datasets: ['ecmwf_ifs', 'ukmo_global_deterministic_10km', 'ncep_gfs013', 'ecmwf_aifs025_single', 'dwd_icon'],
+    datasets: ['ecmwf_ifs', 'ukmo_global_deterministic_10km', 'ncep_gfs013', 'ecmwf_aifs025_single'],
     apiId: 'blend', reachHours: 120,
   },
   {
@@ -63,11 +63,6 @@ export const FORECAST_MODELS: readonly ForecastModelDef[] = [
     gridKm: 25, groundKm: 28, baseUrl: `${PAGES}/aifs`, centre: 'ECMWF', ai: true,
     datasets: ['ecmwf_aifs025_single'], apiId: 'ecmwf_aifs025_single', reachHours: 240,
   },
-  {
-    id: 'icon', label: 'DWD ICON', short: 'ICON', resolution: '13 km, drawn at 25 km, South India and its seas',
-    gridKm: 13, groundKm: 28, baseUrl: `${PAGES}/icon`, centre: 'DWD', ai: false,
-    datasets: ['dwd_icon'], apiId: 'icon_global', reachHours: 120,
-  },
 ];
 
 export const DEFAULT_MODEL_ID = FORECAST_MODELS[0].id;
@@ -86,6 +81,7 @@ export interface PointModelDef {
 
 /** Models compared in the meteogram alongside the map models, with Open-Meteo's API names. */
 export const POINT_ONLY_MODELS: readonly (PointModelDef & { apiId: string })[] = [
+  { id: 'icon', label: 'DWD ICON', short: 'ICON', ai: false, apiId: 'icon_global' },
   { id: 'gem', label: 'GEM Canada', short: 'GEM', ai: false, apiId: 'gem_global' },
   { id: 'jma', label: 'JMA Japan', short: 'JMA', ai: false, apiId: 'jma_gsm' },
   { id: 'arpege', label: 'Météo-France', short: 'ARPEGE', ai: false, apiId: 'meteofrance_arpege_world' },

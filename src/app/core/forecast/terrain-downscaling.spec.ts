@@ -42,7 +42,6 @@ describe('250 m downscaling registry', () => {
       ukmo: 10,
       gfs: 28,
       aifs: 28,
-      icon: 28,
     });
     for (const m of FORECAST_MODELS) expect(m.groundKm).toBeGreaterThanOrEqual(m.gridKm);  // a picture is never finer than its model
   });

@@ -254,6 +254,7 @@ export class MapComponent implements OnInit, OnDestroy {
   private readonly urlState = inject(UrlStateService);
 
   ngOnInit(): void {
+    void this.terrain.ensureLoaded().catch(() => null);
     this.mapHost.register({
       zoomIn: () => this.zoomIn(),
       zoomOut: () => this.zoomOut(),
@@ -388,14 +389,6 @@ export class MapComponent implements OnInit, OnDestroy {
               'line-color': 'rgba(241, 245, 249, 0.48)',
               'line-width': ['interpolate', ['linear'], ['zoom'], 4.5, 0.6, 8, 1.2, 12, 2.4, 15, 3.5]
             }
-          },
-          {
-            id: 'base-border',
-            type: 'line',
-            source: 'base-vector',
-            'source-layer': 'boundary',
-            filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1]],
-            paint: { 'line-color': 'rgba(255, 255, 255, 0.28)', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.5, 8, 1.1] }
           }
         ]
       },
@@ -711,7 +704,6 @@ export class MapComponent implements OnInit, OnDestroy {
       ['interpolate', ['linear'], ['zoom'], 5, z5, 10, z10];
     const isDistrict: maplibregl.ExpressionSpecification = ['all', ['==', ['get', 'kind'], 'district'], ['==', ['get', 'state'], 'Tamil Nadu']];
     const isState: maplibregl.ExpressionSpecification = ['==', ['get', 'kind'], 'state'];
-    const isCountry: maplibregl.ExpressionSpecification = ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1]];
     const line = (
       id: string,
       filter: maplibregl.ExpressionSpecification,
@@ -731,7 +723,15 @@ export class MapComponent implements OnInit, OnDestroy {
     line('state-casing', isState, 'rgba(8, 12, 22, 0.72)', widths(3.4, 6.0));
     line('state-line', isState, 'rgba(255, 255, 255, 0.96)', widths(1.5, 2.6));
 
-    this.map.addSource('india-boundary', { type: 'geojson', data: '/data/india-boundary.geojson', tolerance: 0.3 });
+    // Clip India international outline to FORECAST_BOX so no boundary lines extend outside South India
+    this.map.addSource('india-boundary', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.3 });
+    void fetch('/data/india-boundary.geojson')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (!data) return;
+        (this.map?.getSource('india-boundary') as maplibregl.GeoJSONSource | undefined)?.setData(clipOutlines(data, FORECAST_BOX) as never);
+      })
+      .catch(() => undefined);
     this.map.addLayer({
       id: 'india-boundary-casing',
       type: 'line',
@@ -746,15 +746,7 @@ export class MapComponent implements OnInit, OnDestroy {
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': 'rgba(255, 255, 255, 0.94)', 'line-width': widths(1.0, 2.0) },
     });
-    this.map.addLayer({
-      id: BORDER_TOP_LAYER_ID,
-      type: 'line',
-      source: 'base-vector',
-      'source-layer': 'boundary',
-      filter: isCountry,
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': 'rgba(255, 255, 255, 0.8)', 'line-width': widths(0.7, 1.4) },
-    });
+    line(BORDER_TOP_LAYER_ID, isState, 'rgba(255, 255, 255, 0.86)', widths(1.1, 2.0));
     this.map.addLayer({
       id: 'india-boundary-top',
       type: 'line',
@@ -789,7 +781,7 @@ export class MapComponent implements OnInit, OnDestroy {
   }
   private syncBasemap(type: string = 'dark'): void {
     if (!this.map || !this.isMapLoaded()) return;
-    for (const id of ['base-water', 'base-waterway', 'base-border', 'base-road-motorway', 'base-road-primary']) {
+    for (const id of ['base-water', 'base-waterway', 'base-road-motorway', 'base-road-primary']) {
       if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', 'visible');
     }
     this.setHillshadeVisible(this.forecastState.relief() && !this.satelliteOn());
