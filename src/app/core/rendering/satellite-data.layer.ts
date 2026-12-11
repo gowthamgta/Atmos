@@ -60,7 +60,18 @@ vec4 texK(sampler2D t, ivec2 q) {
   return vec4(u_minK + v * u_spanK, ok);
 }
 
-// bilinear over the texels that have data
+vec4 bicubicWeights(float t) {
+  float t2 = t * t;
+  float t3 = t2 * t;
+  return vec4(
+    -0.5 * t3 + t2 - 0.5 * t,
+    1.5 * t3 - 2.5 * t2 + 1.0,
+    -1.5 * t3 + 2.0 * t2 + 0.5 * t,
+    0.5 * t3 - 0.5 * t2
+  );
+}
+
+// Smooth Catmull-Rom 4x4 over valid texels (with bilinear fallback near data edges so there is zero ringing or blocky zooming)
 vec4 sampleK(sampler2D t, vec2 px) {
   vec2 p = px - 0.5;
   ivec2 i = ivec2(floor(p));
@@ -68,9 +79,25 @@ vec4 sampleK(sampler2D t, vec2 px) {
   vec2 s = f * f * (3.0 - 2.0 * f);
   vec4 a = texK(t, i), b = texK(t, i + ivec2(1, 0)), c = texK(t, i + ivec2(0, 1)), d = texK(t, i + ivec2(1, 1));
   float wa = (1.0 - s.x) * (1.0 - s.y) * a.w, wb = s.x * (1.0 - s.y) * b.w, wc = (1.0 - s.x) * s.y * c.w, wd = s.x * s.y * d.w;
-  float w = wa + wb + wc + wd;
-  if (w < 1e-4) return vec4(0.0);
-  return vec4((a.rgb * wa + b.rgb * wb + c.rgb * wc + d.rgb * wd) / w, min(1.0, w * 1.5));
+  float wLin = wa + wb + wc + wd;
+  if (wLin < 1e-4) return vec4(0.0);
+  vec4 lin = vec4((a.rgb * wa + b.rgb * wb + c.rgb * wc + d.rgb * wd) / wLin, min(1.0, wLin * 1.5));
+  if (a.w < 0.5 || b.w < 0.5 || c.w < 0.5 || d.w < 0.5) return lin;
+
+  vec4 wx = bicubicWeights(f.x);
+  vec4 wy = bicubicWeights(f.y);
+  vec3 sum = vec3(0.0);
+  float allOk = 1.0;
+  for (int j = 0; j < 4; j++) {
+    for (int k = 0; k < 4; k++) {
+      vec4 v = texK(t, i + ivec2(k - 1, j - 1));
+      if (v.w < 0.5) { allOk = 0.0; break; }
+      sum += v.rgb * (wx[k] * wy[j]);
+    }
+    if (allOk < 0.5) break;
+  }
+  if (allOk < 0.5) return lin;
+  return vec4(clamp(sum, vec3(u_minK), vec3(u_minK + u_spanK)), 1.0);
 }
 
 vec3 lerp3(vec3 a, vec3 b, float t) { return mix(a, b, clamp(t, 0.0, 1.0)); }

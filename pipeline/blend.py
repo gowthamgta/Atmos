@@ -36,15 +36,15 @@ FADE_KM = 200.0
 CORRECTED = ("temp", "rh")
 
 BLEND_ID = "blend"
-LABEL = "Kralveth AI 1km"
+LABEL = "Kralveth Blend"
 STEP_HOURS = 3
-VERSION = 9
+VERSION = 10
 
 # Physical lapse rate for standardizing elevation differences across models (-6.5 °C/km)
 LAPSE_RATE_C_PER_M = -0.0065
 
-# Relative hierarchy of native resolution (finest first: 9 km IFS, 25 km AIFS)
-RESOLUTION_ORDER = ["ecmwf_ifs", "aifs"]
+# Relative hierarchy of native resolution (finest first: 9 km IFS, 10 km UKMO, 13 km ICON/GFS, 25 km AIFS)
+RESOLUTION_ORDER = ["ecmwf_ifs", "ukmo", "icon", "gfs", "aifs"]
 PROBABILITY_MATCHED = {"precip"}
 DETAIL_SIGMA_PX = 2.5       # scale (~28 km) below which high-resolution physics models supply realistic detail
 DETAIL_GAIN = 0.5          # detail gain preserving structure without inventing artificial peaks
@@ -150,17 +150,16 @@ def rain_chance(corr: dict, amounts: dict[str, float | None]) -> float | None:
 
 def lead_time_weights(lead_h: float) -> dict[str, float]:
     """Lead-time dependent base weights derived from CRPS and diversity decomposition (Nkuiate et al. 2026, Trotta 2024).
-    Short lead times (0-48h) favor high-resolution convective physics (ECMWF IFS).
-    Medium to extended lead times (48-120h+) smoothly transition weight to AI models (AIFS) whose error growth is lower."""
+    Short lead times (0-48h) favor high-resolution convective physics (ECMWF IFS 9km, UKMO 10km, ICON).
+    Medium to extended lead times (48-120h+) smoothly shift weight toward GFS & AIFS whose error growth is lower."""
+    w48 = {"ecmwf_ifs": 0.42, "ukmo": 0.25, "icon": 0.14, "gfs": 0.11, "aifs": 0.08}
+    w120 = {"ecmwf_ifs": 0.24, "ukmo": 0.16, "icon": 0.12, "gfs": 0.18, "aifs": 0.30}
     if lead_h <= 48.0:
-        return {"ecmwf_ifs": 0.70, "aifs": 0.30}
-    elif lead_h >= 120.0:
-        return {"ecmwf_ifs": 0.40, "aifs": 0.60}
-    else:
-        f = (lead_h - 48.0) / (120.0 - 48.0)
-        w48 = {"ecmwf_ifs": 0.70, "aifs": 0.30}
-        w120 = {"ecmwf_ifs": 0.40, "aifs": 0.60}
-        return {m: (1.0 - f) * w48[m] + f * w120[m] for m in w48}
+        return w48
+    if lead_h >= 120.0:
+        return w120
+    f = (lead_h - 48.0) / (120.0 - 48.0)
+    return {m: (1.0 - f) * w48[m] + f * w120[m] for m in w48}
 
 
 def normalized_weights(available_models: list[str], lead_h: float) -> dict[str, float]:
@@ -461,18 +460,8 @@ def components_of(site: str) -> list[Component]:
 # ======================================================================================================================
 
 def build(site: str, workers: int = 4, steps_limit: int | None = None) -> str | None:
-    """Executes Kralveth AI 1km when torch is available, else falls back to the multi-model grid blend."""
-    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if root_dir not in sys.path:
-        sys.path.insert(0, root_dir)
-    try:
-        import ai_model.infer as ai_infer
-        import ai_model.config as AIC
-    except ImportError as exc:
-        print(f"blend: AI model runtime unavailable ({exc}); falling back to multimodel grid blend", flush=True)
-        return build_multimodel_grid(site, workers=workers, steps_limit=steps_limit)
-    print("blend: executing Kralveth AI 1km Autonomous Neural Model...", flush=True)
-    return ai_infer.build_kralveth_ai(site, reach_hours=AIC.REACH_HOURS, steps_limit=steps_limit)
+    """Builds the South India multi-model blend (ECMWF IFS 9 km + UKMO + GFS + ICON + AIFS)."""
+    return build_multimodel_grid(site, workers=workers, steps_limit=steps_limit)
 
 
 def build_multimodel_grid(site: str, workers: int = 4, steps_limit: int | None = None) -> str | None:
@@ -496,6 +485,29 @@ def build_multimodel_grid(site: str, workers: int = 4, steps_limit: int | None =
     if dz is not None:
         print("blend: terrain elevation correction loaded for lapse-rate standardization", flush=True)
 
+    # Best-effort live station observation assimilation (METARs, TN WINDS, WeatherUnion)
+    obs_delta: dict[str, np.ndarray] = {}
+    try:
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if root_dir not in sys.path:
+            sys.path.insert(0, root_dir)
+        from ai_model.data.obs_feed import assimilate_hourly_observations
+        now_wall = datetime.now(timezone.utc)
+        now_fields = blend_step(components, ["t2m", "rh", "u10", "v10", "wind"], now_wall, ref, dz)
+        land_mask = None
+        p_land = os.path.join(terrain_dir, "model-9km.png")
+        if os.path.exists(p_land):
+            land_mask = (np.asarray(Image.open(p_land).convert("RGB"))[..., 2] / 255.0).astype(np.float32)
+        assimilated_now = assimilate_hourly_observations(now_fields, hour_utc=now_wall.hour, ref_datetime=now_wall, land_mask=land_mask)
+        for v in ("t2m", "rh", "u10", "v10", "wind"):
+            if v in assimilated_now and v in now_fields:
+                delta = assimilated_now[v] - now_fields[v]
+                obs_delta[v] = np.nan_to_num(delta, nan=0.0).astype(np.float32)
+        if obs_delta:
+            print(f"blend: assimilated live South India station obs at {now_wall:%H:%MZ}", flush=True)
+    except Exception as exc:
+        print(f"blend: live station assimilation skipped ({exc})", flush=True)
+
     print(f"blend: assembling {LABEL} from {len(components)} models ({', '.join(runs)}), {len(axis)} steps, {len(published)} variables", flush=True)
 
     from_precip = "precip" in published and "rain24" in published
@@ -503,6 +515,18 @@ def build_multimodel_grid(site: str, workers: int = 4, steps_limit: int | None =
 
     def one(i: int):
         fields = blend_step(components, step_vars, axis[i], ref, dz)
+        h = max(0.0, (axis[i] - ref).total_seconds() / 3600.0)
+        if obs_delta:
+            decay = math.exp(-h / 24.0)
+            for v, d in obs_delta.items():
+                if v in fields:
+                    fields[v] = (fields[v] + decay * d).astype(np.float32)
+                    if v == "rh":
+                        fields[v] = np.clip(fields[v], 1.0, 100.0).astype(np.float32)
+            if "u10" in fields and "v10" in fields and "wind" in fields:
+                fields["wind"] = np.hypot(fields["u10"], fields["v10"]).astype(np.float32)
+            if "gust" in fields and "wind" in fields:
+                fields["gust"] = np.maximum(fields["gust"], fields["wind"]).astype(np.float32)
         return i, fields
 
     steps = []

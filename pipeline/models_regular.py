@@ -65,53 +65,18 @@ COARSE_GRID = Grid(C.IFS_LAT_MIN, C.IFS_LAT_MAX, C.IFS_LON_MIN, C.IFS_LON_MAX, 0
 # 6 h after; AIGFS every 6 h to +384 h; AIFS every 6 h to +360 h. The map takes the first 10 days of each (the owner, 4 Nov 2026: the
 # forecast site was 838 MB of GitHub Pages' 1 GB; days 11 to 16 were about 95 MB). A run built shorter just publishes the steps it has.
 MAP_REACH_H = 240
-# ECMWF AIFS: runs for 6 days (144 h) with a 6-hour step interval (25 steps / +144 h)
-AIFS_FULL_REACH_H = 144
+# ECMWF AIFS: runs up to 10 days (240 h) on the South India 0.25° box
+AIFS_FULL_REACH_H = 240
 AIFS_STEPS = list(range(0, AIFS_FULL_REACH_H + 1, 6))
 LEVEL_SCALARS = level_scalars()                  # temperature, humidity and height at every pressure level
 
-# ECMWF AIFS (single level, the open AI model): 25 km, every 6 hours to +144 h (6 days).
+# ECMWF AIFS (single level, the open AI model): 25 km, every 6 hours to +240 h.
 AIFS = RegularModel(
     model_id="aifs", label="ECMWF AIFS", run_hours=(0, 6, 12, 18), step_hours=AIFS_STEPS, grid=COARSE_GRID,
     sources=[Source(
         "ecmwf_aifs025_single",
         _SAME(["temperature_2m", "relative_humidity_2m", "pressure_msl", "precipitation", "cloud_cover", "shortwave_radiation"]
               + CLOUD_LAYERS + SURFACE_UV + LEVEL_SCALARS + level_w() + level_uv()),
-    )],
-)
-
-def _read_global_day1_ifs(run, step_h: int, target_grid: Grid, workdir: str | None = None):
-    import fetch_ifs
-    return fetch_ifs.read_step_grid(run, step_h, target_grid, workdir=workdir)
-
-# Active regular models: AIFS (for blend input) and GLOBAL (Kralveth AI: 0.1deg Day 1 + 3h interp Days 2-5 + 6h Days 6-10)
-GLOBAL_GRID = Grid(-85.0, 85.0, -180.0, 179.75, 0.25, "global-0.25")
-GLOBAL_DAY1_GRID = Grid(-85.0, 85.0, -180.0, 179.9, 0.1, "global-0.1-day1")
-GLOBAL_INTERP_STEPS = frozenset(range(27, 120, 6))
-GLOBAL_STEPS = list(range(0, 121, 3)) + list(range(126, 241, 6))
-GLOBAL_VARS = (
-    ["temperature_2m", "relative_humidity_2m", "pressure_msl", "precipitation", "cloud_cover", "shortwave_radiation"]
-    + CLOUD_LAYERS + SURFACE_UV + LEVEL_SCALARS + level_w() + level_uv()
-)
-GLOBAL = RegularModel(
-    model_id="global", label="ECMWF Global", run_hours=(0, 6, 12, 18), step_hours=GLOBAL_STEPS, grid=GLOBAL_GRID,
-    sources=[Source("ecmwf_aifs025_single", _SAME(GLOBAL_VARS))],
-    day1_sources=[Source("ecmwf_ifs025", _SAME(GLOBAL_VARS))],
-    day1_grid=GLOBAL_DAY1_GRID,
-    day1_reader=_read_global_day1_ifs,
-    interp_steps=GLOBAL_INTERP_STEPS,
-    live_format=8,
-)
-
-ALL: tuple[RegularModel, ...] = (AIFS, GLOBAL)
-
-# Legacy models kept only for backward compatibility / reference tests:
-UKMO = RegularModel(
-    model_id="ukmo", label="UK Met Office", run_hours=(0, 12), step_hours=list(range(0, 121, 3)), grid=INDIA_GRID,
-    sources=[Source(
-        "ukmo_global_deterministic_10km",
-        _SAME(SURFACE_CORE + GUST_CAPE + CIN + CLOUD_LAYERS + ["visibility"] + level_scalars() + level_w()),
-        winds=(speed_dir("10m", "wind_u_component_10m", "wind_v_component_10m"), *level_speed_dir()),
     )],
 )
 
@@ -130,3 +95,6 @@ ICON = RegularModel(
     model_id="icon", label="DWD ICON", run_hours=(0, 12), step_hours=ICON_STEPS, grid=COARSE_GRID,
     sources=[Source("dwd_icon", _SAME(SURFACE_CORE + SURFACE_UV + GUST_CAPE + CLOUD_LAYERS + LEVEL_SCALARS + level_uv()))],
 )
+
+# Active South India regular-grid models (paired with 9 km ECMWF IFS in run.py and blend.py)
+ALL: tuple[RegularModel, ...] = (UKMO, GFS, AIFS, ICON)

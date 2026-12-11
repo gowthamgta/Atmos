@@ -322,12 +322,13 @@ def test_cumulative_and_forward_accumulation_agree_over_the_same_hours():
     assert np.allclose(cum[24] - cum[0], fwd[0]) and np.allclose(cum[48] - cum[24], fwd[24])
 
 
-def test_global_model_horizon_and_3h_aifs_interpolation_schedule():
-    g = models_regular.GLOBAL
-    assert g.LIVE_FORMAT == 8
-    assert g.STEP_HOURS == list(range(0, 121, 3)) + list(range(126, 241, 6))
-    assert len(g.STEP_HOURS) == 61 and g.STEP_HOURS[-1] == 240
-    assert g.interp_steps == frozenset(range(27, 120, 6))
+def test_south_india_models_schedule_and_grids():
+    assert models_regular.INDIA_GRID.domain == "box-2-20N-70-99E"
+    assert models_regular.COARSE_GRID.domain == "box-0.25-2-20N-70-99E"
+    assert models_regular.UKMO.STEP_HOURS == list(range(0, 121, 3))
+    assert models_regular.ICON.STEP_HOURS == list(range(0, 121, 3))
+    assert models_regular.AIFS.STEP_HOURS == list(range(0, 241, 6))
+    assert models_regular.GFS.STEP_HOURS[-1] == 240
 
 
 def test_interpolated_aifs_midpoints_conserve_rainfall_and_deduplicate_reads():

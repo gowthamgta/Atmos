@@ -14,7 +14,7 @@ test.describe('the app', () => {
     await expect(page.locator('app-radar-panel section')).toBeVisible();
     await page.goto('/#l=satellite');
     await page.reload();
-    await expect(page.locator('app-satellite-panel')).toContainText('Global Satellite');
+    await expect(page.locator('app-satellite-panel')).toContainText(/Himawari-9|Meteosat-9/);
     await expect(page.locator('app-radar-panel section')).toHaveCount(0);
   });
 

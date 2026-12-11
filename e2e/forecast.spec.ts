@@ -15,7 +15,8 @@ test.describe('forecast & meteogram', () => {
     await expect(page.locator('app-menu-panel')).toBeVisible();
     await expect(page.locator('app-menu-panel')).toContainText('Rain accumulation');
     await page.getByRole('tab', { name: 'Models' }).click();
-    await expect(page.locator('app-menu-panel')).toContainText('Kralveth AI');
+    await expect(page.locator('app-menu-panel')).toContainText('Kralveth Blend');
+    await expect(page.locator('app-menu-panel')).toContainText('ECMWF IFS');
     expect(errors).toEqual([]);
   });
 });

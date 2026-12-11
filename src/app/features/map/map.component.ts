@@ -33,7 +33,8 @@ import { REACH_LAYER_ID, drawReach, syncReachLayer } from './radar-reach-overlay
 /** Where the map opens and where "recenter" goes: Kallakurichi, at the zoom that shows the forecast area (about 16 degrees across). */
 const KALLAKURICHI = { lng: 78.96, lat: 11.74 } as const;
 const HOME_ZOOM = 6.2;
-/** How far the map can be panned and zoomed out: wide enough to roam freely beyond the forecast area. */
+/** Loose cushion around South India (70..99 E, 2..20 N) so users roam freely across adjoining seas while skipping out-of-region tiles. */
+const SOUTH_INDIA_MAX_BOUNDS: [[number, number], [number, number]] = [[58, -4], [110, 28]];
 
 // State and district outlines for South India and Sri Lanka (built by scripts/build-boundaries.py).
 // The lines are drawn above every raster overlay (radar, forecast) so boundaries stay readable on top of them.
@@ -402,28 +403,18 @@ export class MapComponent implements OnInit, OnDestroy {
       // the position of a shared link, else Kallakurichi
       center: this.urlState.camera() ? [this.urlState.camera()!.lon, this.urlState.camera()!.lat] : [KALLAKURICHI.lng, KALLAKURICHI.lat],
       zoom: this.urlState.camera()?.zoom ?? HOME_ZOOM,
-      minZoom: 1.5,
+      minZoom: 4.2,
+      maxBounds: SOUTH_INDIA_MAX_BOUNDS,
       maxZoom: MAP_MAX_ZOOM,
       attributionControl: false
     });
     this.map = map;
     if (isDevMode()) (window as unknown as Record<string, unknown>)['__atmosMap'] = map; // debugging handle, dev builds only
 
-    // every move goes into the address, so a link opens at the same place (and syncs HD satellite tiles if active)
+    // every move goes into the address, so a link opens at the same place
     map.on('moveend', () => {
       const c = map.getCenter();
       this.urlState.setCamera({ lat: c.lat, lon: c.lng, zoom: map.getZoom() });
-      if (this.satelliteOn()) {
-        const frame = this.satellite.current();
-        const op = this.satellite.opacity();
-        const own = frame?.own;
-        const shader = !!own && isShaderKind(own.kind);
-        if (frame && !shader) {
-          this.syncHdRgbTiles(frame, op);
-          this.syncRegionalRgb(frame, op);
-        }
-        if (frame && shader) this.syncHdDataTiles(frame, op, this.satellite.custom());
-      }
     });
 
     map.on('load', () => {
@@ -579,114 +570,24 @@ export class MapComponent implements OnInit, OnDestroy {
     this.radarLayer.setFrame(mosaic);
   }
 
-  // --- Meteosat satellite pictures: one GPU layer with smooth (bicubic) magnification and a cross-fade between pictures ---
+  // --- South India regional satellite pictures (Himawari-9 1 km / Meteosat-9 1.25 km) ---
 
   private satelliteLayer: SatelliteImageLayer | null = null;
-  private regionalSatelliteLayer: SatelliteImageLayer | null = null;
-  private readonly hdSatelliteTiles = new Map<string, SatelliteImageLayer>();
   private satelliteKeys = '';
 
   private removeSatelliteLayers(): void {
-    this.clearHdDataTiles();
     if (this.map && this.satelliteData && this.map.getLayer(this.satelliteData.id)) this.map.removeLayer(this.satelliteData.id);
     this.satelliteData = null;
     this.removeFlatLayers();
   }
 
-  private clearHdRgbTiles(): void {
-    for (const [id, layer] of this.hdSatelliteTiles) {
-      if (this.map && this.map.getLayer(id)) this.map.removeLayer(id);
-    }
-    this.hdSatelliteTiles.clear();
-  }
-
-  private clearHdDataTiles(): void {
-    for (const [id, layer] of this.hdSatelliteDataTiles) {
-      if (this.map && this.map.getLayer(id)) this.map.removeLayer(id);
-    }
-    this.hdSatelliteDataTiles.clear();
-  }
-
-  private tileInView(b: { west: number; south: number; east: number; north: number }): boolean {
-    if (!this.map) return false;
-    const vb = this.map.getBounds();
-    const vs = vb.getSouth(), vn = vb.getNorth(), vw = vb.getWest(), ve = vb.getEast();
-    if (b.north < vs || b.south > vn) return false;
-    for (const dx of [-360, 0, 360]) {
-      if (b.east + dx >= vw && b.west + dx <= ve) return true;
-    }
-    return false;
-  }
-
-  private clearRegionalRgb(): void {
-    if (this.map && this.regionalSatelliteLayer && this.map.getLayer(this.regionalSatelliteLayer.id)) {
-      this.map.removeLayer(this.regionalSatelliteLayer.id);
-    }
-    this.regionalSatelliteLayer = null;
-  }
-
   /** The flat picture (the browser-drawn products have their own layer). */
   private removeFlatLayers(): void {
-    this.clearHdRgbTiles();
-    this.clearRegionalRgb();
     if (this.map && this.satelliteLayer && this.map.getLayer(this.satelliteLayer.id)) this.map.removeLayer(this.satelliteLayer.id);
     this.satelliteLayer = null;
     this.satelliteKeys = '';
   }
 
-  /** Loads only the intersecting high-res global sector tiles when zoomed in (zoom >= 3). */
-  private syncHdRgbTiles(frame: SatelliteFrame | undefined, opacity: number): void {
-    const map = this.map;
-    if (!map || !frame?.tiles?.length || map.getZoom() < 3.0) {
-      this.clearHdRgbTiles();
-      return;
-    }
-    const anchor = this.observationAnchorId();
-    const wanted = new Set<string>();
-    for (const t of frame.tiles) {
-      if (!this.tileInView(t.bounds)) continue;
-      const id = `satellite-hd-rgb-${t.id}`;
-      wanted.add(id);
-      let layer = this.hdSatelliteTiles.get(id);
-      if (!layer) {
-        layer = new SatelliteImageLayer({ id });
-        this.hdSatelliteTiles.set(id, layer);
-        map.addLayer(layer, anchor);
-      }
-      layer.setBounds(t.bounds);
-      layer.setFrames([{ key: t.url, url: t.url }]);
-      layer.setSoften(false);
-      layer.setPosition(0, opacity);
-    }
-    for (const [id, layer] of this.hdSatelliteTiles) {
-      if (!wanted.has(id)) {
-        if (map.getLayer(id)) map.removeLayer(id);
-        this.hdSatelliteTiles.delete(id);
-      }
-    }
-  }
-
-  /** High-resolution 1.25 km Meteosat-9 India inset feathered seamlessly over the global mosaic when in view. */
-  private syncRegionalRgb(frame: SatelliteFrame | undefined, opacity: number): void {
-    const reg = frame?.regional;
-    if (!this.map || !reg || !this.tileInView(reg.bounds) || this.map.getZoom() < 3.0) {
-      this.clearRegionalRgb();
-      return;
-    }
-    if (!this.regionalSatelliteLayer) {
-      this.regionalSatelliteLayer = new SatelliteImageLayer({ id: 'satellite-india-rgb', featherFraction: 0.06 });
-      this.map.addLayer(this.regionalSatelliteLayer, this.observationAnchorId());
-    }
-    this.regionalSatelliteLayer.setBounds(reg.bounds);
-    this.regionalSatelliteLayer.setFrames([{ key: reg.url, url: reg.url }]);
-    this.regionalSatelliteLayer.setSoften(false);
-    this.regionalSatelliteLayer.setPosition(0, opacity);
-  }
-
-  /**
-   * Shows frame `floor(position)` and fades the next one in by the fractional part, so playback moves smoothly instead
-   * of jumping between pictures. Renders global mosaic smoothly with zero bounding box seams.
-   */
   private updateSatelliteOverlay(
     on: boolean,
     frames: readonly SatelliteFrame[],
@@ -709,53 +610,14 @@ export class MapComponent implements OnInit, OnDestroy {
       this.satelliteKeys = keys;
       this.satelliteLayer.setFrames(frames.map(f => ({ key: f.url, url: f.url })));
     }
-    this.satelliteLayer.setFlows(this.satellite.flows());
+    this.satelliteLayer.setFlows(this.satellite.flows() as never);
     this.satelliteLayer.setSoften(true);
     this.satelliteLayer.setPosition(position, opacity);
-    const currentFrame = frames[Math.round(position)] ?? frames[frames.length - 1];
-    this.syncHdRgbTiles(currentFrame, opacity);
-    this.syncRegionalRgb(currentFrame, opacity);
   }
 
   // --- Our own products drawn in the browser from the data pack (satellite-data.layer.ts): IR enhanced, WV difference, custom RGB ---
 
   private satelliteData: SatelliteDataLayer | null = null;
-  private readonly hdSatelliteDataTiles = new Map<string, SatelliteDataLayer>();
-
-  private syncHdDataTiles(
-    frame: SatelliteFrame | undefined,
-    opacity: number,
-    custom: SatelliteService['custom'] extends () => infer C ? C : never,
-  ): void {
-    const map = this.map;
-    const own = frame?.own;
-    if (!map || !frame?.tiles?.length || !own || map.getZoom() < 3.0) {
-      this.clearHdDataTiles();
-      return;
-    }
-    const anchor = this.observationAnchorId();
-    const wanted = new Set<string>();
-    for (const t of frame.tiles) {
-      if (!this.tileInView(t.bounds)) continue;
-      const id = `satellite-hd-ir-${t.id}`;
-      wanted.add(id);
-      let layer = this.hdSatelliteDataTiles.get(id);
-      if (!layer) {
-        layer = new SatelliteDataLayer(id);
-        this.hdSatelliteDataTiles.set(id, layer);
-        map.addLayer(layer, anchor);
-      }
-      layer.setFrames([{ key: t.url, url: t.url }], t.bounds, own.minK, own.spanK);
-      layer.setStyle({ mode: own.kind === 'infrared' ? 0 : own.kind === 'wvdiff' ? 1 : 2, custom });
-      layer.setPosition(0, opacity);
-    }
-    for (const [id, layer] of this.hdSatelliteDataTiles) {
-      if (!wanted.has(id)) {
-        if (map.getLayer(id)) map.removeLayer(id);
-        this.hdSatelliteDataTiles.delete(id);
-      }
-    }
-  }
 
   private updateSatelliteData(
     on: boolean,
@@ -768,7 +630,6 @@ export class MapComponent implements OnInit, OnDestroy {
     if (!map) return;
     const own = frames[0]?.own;
     if (!on || !own) {
-      this.clearHdDataTiles();
       if (this.satelliteData && map.getLayer(this.satelliteData.id)) map.removeLayer(this.satelliteData.id);
       this.satelliteData = null;
       return;
@@ -780,7 +641,6 @@ export class MapComponent implements OnInit, OnDestroy {
     this.satelliteData.setFrames(frames.map(f => ({ key: f.url, url: f.url })), own.bounds, own.minK, own.spanK);
     this.satelliteData.setStyle({ mode: own.kind === 'infrared' ? 0 : own.kind === 'wvdiff' ? 1 : 2, custom });
     this.satelliteData.setPosition(position, opacity);
-    this.syncHdDataTiles(frames[Math.round(position)] ?? frames[frames.length - 1], opacity, custom);
   }
 
 
@@ -836,55 +696,42 @@ export class MapComponent implements OnInit, OnDestroy {
   /** Layer id that the forecast layers are inserted before, so the boundary lines stay on top of them. */
   private overlayAnchorId(): string | undefined {
     if (!this.map) return undefined;
-    return this.map.getLayer('global-coastlines-casing')
-      ? 'global-coastlines-casing'
-      : (this.map.getLayer(BOUNDARY_FIRST_LAYER_ID) ? BOUNDARY_FIRST_LAYER_ID : undefined);
+    return this.map.getLayer(BOUNDARY_FIRST_LAYER_ID) ? BOUNDARY_FIRST_LAYER_ID : undefined;
   }
 
   private initBoundaries(): void {
-    if (!this.map) return;
+    if (!this.map || this.map.getSource(BOUNDARY_SOURCE_ID)) return;
+
+    this.map.addSource(BOUNDARY_SOURCE_ID, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.5 });
+    void this.districts.geojson()
+      .then(data => (this.map?.getSource(BOUNDARY_SOURCE_ID) as maplibregl.GeoJSONSource | undefined)?.setData(clipOutlines(data, FORECAST_BOX) as never))
+      .catch(() => undefined);
 
     const widths = (z5: number, z10: number): maplibregl.ExpressionSpecification =>
       ['interpolate', ['linear'], ['zoom'], 5, z5, 10, z10];
-
-    // Global coastlines (land-sea boundary lines) and official Survey of India international border.
-    this.map.addSource('world-coastlines', { type: 'geojson', data: '/data/world-coastlines.geojson', tolerance: 0.4 });
-    this.map.addSource('india-boundary', { type: 'geojson', data: '/data/india-boundary.geojson', tolerance: 0.3 });
-
-    // A dark casing under a light core keeps every line readable on both pale and dark weather palettes.
+    const isDistrict: maplibregl.ExpressionSpecification = ['all', ['==', ['get', 'kind'], 'district'], ['==', ['get', 'state'], 'Tamil Nadu']];
+    const isState: maplibregl.ExpressionSpecification = ['==', ['get', 'kind'], 'state'];
     const isCountry: maplibregl.ExpressionSpecification = ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1], ['!=', ['get', 'disputed'], 1]];
-    this.map.addLayer({
-      id: 'global-coastlines-casing',
+    const line = (
+      id: string,
+      filter: maplibregl.ExpressionSpecification,
+      color: string,
+      width: maplibregl.ExpressionSpecification
+    ) => this.map!.addLayer({
+      id,
       type: 'line',
-      source: 'world-coastlines',
+      source: BOUNDARY_SOURCE_ID,
+      filter,
       layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': 'rgba(8, 12, 22, 0.62)', 'line-width': ['interpolate', ['linear'], ['zoom'], 1.5, 1.2, 6, 2.2, 10, 3.4] },
+      paint: { 'line-color': color, 'line-width': width }
     });
-    this.map.addLayer({
-      id: 'global-coastlines-line',
-      type: 'line',
-      source: 'world-coastlines',
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': 'rgba(218, 232, 248, 0.78)', 'line-width': ['interpolate', ['linear'], ['zoom'], 1.5, 0.55, 6, 1.05, 10, 1.7] },
-    });
-    this.map.addLayer({
-      id: 'global-country-casing',
-      type: 'line',
-      source: 'base-vector',
-      'source-layer': 'boundary',
-      filter: isCountry,
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': 'rgba(8, 12, 22, 0.72)', 'line-width': ['interpolate', ['linear'], ['zoom'], 1.5, 1.4, 6, 2.8, 10, 4.5] },
-    });
-    this.map.addLayer({
-      id: 'global-country-lines',
-      type: 'line',
-      source: 'base-vector',
-      'source-layer': 'boundary',
-      filter: isCountry,
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': 'rgba(255, 255, 255, 0.88)', 'line-width': ['interpolate', ['linear'], ['zoom'], 1.5, 0.65, 6, 1.3, 10, 2.2] },
-    });
+
+    line(BOUNDARY_FIRST_LAYER_ID, isDistrict, 'rgba(8, 12, 22, 0.5)', widths(1.8, 3.2));
+    line('district-lines', isDistrict, 'rgba(255, 255, 255, 0.66)', widths(0.6, 1.2));
+    line('state-casing', isState, 'rgba(8, 12, 22, 0.72)', widths(3.4, 6.0));
+    line('state-line', isState, 'rgba(255, 255, 255, 0.96)', widths(1.5, 2.6));
+
+    this.map.addSource('india-boundary', { type: 'geojson', data: '/data/india-boundary.geojson', tolerance: 0.3 });
     this.map.addLayer({
       id: 'india-boundary-casing',
       type: 'line',
@@ -899,7 +746,6 @@ export class MapComponent implements OnInit, OnDestroy {
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: { 'line-color': 'rgba(255, 255, 255, 0.94)', 'line-width': widths(1.0, 2.0) },
     });
-    // Thin copies above the radar and satellite pictures, so coastlines and borders stay visible over imagery.
     this.map.addLayer({
       id: BORDER_TOP_LAYER_ID,
       type: 'line',
@@ -907,21 +753,14 @@ export class MapComponent implements OnInit, OnDestroy {
       'source-layer': 'boundary',
       filter: isCountry,
       layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': 'rgba(255, 255, 255, 0.85)', 'line-width': ['interpolate', ['linear'], ['zoom'], 1.5, 0.6, 6, 1.0, 10, 1.6] },
-    });
-    this.map.addLayer({
-      id: 'coastlines-top',
-      type: 'line',
-      source: 'world-coastlines',
-      layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': 'rgba(225, 236, 250, 0.65)', 'line-width': ['interpolate', ['linear'], ['zoom'], 1.5, 0.5, 6, 0.85, 10, 1.3] },
+      paint: { 'line-color': 'rgba(255, 255, 255, 0.8)', 'line-width': widths(0.7, 1.4) },
     });
     this.map.addLayer({
       id: 'india-boundary-top',
       type: 'line',
       source: 'india-boundary',
       layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': 'rgba(255, 255, 255, 0.92)', 'line-width': widths(0.9, 1.6) },
+      paint: { 'line-color': 'rgba(255, 255, 255, 0.9)', 'line-width': widths(0.9, 1.6) },
     });
     this.setDistrictLinesVisible(this.forecastState.districtLines());
   }

@@ -65,7 +65,7 @@ jobs:
           repo="${GITHUB_REPOSITORY#*/}"
           base="https://${owner}.github.io/${repo}"
           force="${{ inputs.force && '--force' || '' }}"
-          models="global"
+          models=$(python run.py --list-models)
           # a run started on time (by cron-job.org, or by hand) builds the newest cycle (00Z, 06Z, 12Z or 18Z) that began at least 7
           # hours ago, so it is published by now (4 hours made nearly every run wait, up to 2.5 hours). It is worked out from the
           # clock, so a late start still asks for a cycle that is out. A forced run, or one started by a push, takes whatever is newest.
@@ -112,19 +112,22 @@ jobs:
           # tropical-cyclone tracks near India (a small JSON file; the live one is kept when there is nothing new)
           python cyclones.py --out site --live-url "$base/cyclones/tracks.json" $force \
             || echo "::warning::cyclones failed; the live file stays in place"
-          # mirror live global as fallback only if its build failed
-          if ! python mirror.py --site site --base-url "$base" --models global; then
-            echo "::warning::live model could not be copied; not deploying, so that it is not dropped from the site"
+          # mirror live models & blend as fallback in case a cycle hasn't published yet
+          if ! python mirror.py --site site --base-url "$base" --models $models blend; then
+            echo "::warning::live models could not be copied; not deploying, so that they are not dropped from the site"
             echo "deploy=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Only publish the unified Kralveth AI global model (keep GitHub Pages compact under 800 MB)
-          rm -rf site/ecmwf_ifs site/aifs site/blend
+          # Kralveth Blend: multi-model South India blend synthesized from ECMWF IFS 9km, UKMO, GFS, ICON & AIFS
+          python blend.py --site site --live-url "$base/blend/latest.json" $force || echo "::warning::blend failed; live copy stays in place"
+          # South India 250 m & 1.08 km terrain tiles (~32 MB) for 1 km GPU & point downscaling
+          cp -r data/terrain site/terrain
+          curl -sf -o live-terrain-index.json "$base/terrain/index.json" || true
           # GitHub Pages takes a site of at most 1 GB: say so plainly when it is over (the deploy may then be refused)
           size=$(du -sb site | cut -f1)
           echo "site size: $size bytes"
           if [ "$size" -gt 1000000000 ]; then echo "::warning::the site is $size bytes, over GitHub Pages' 1 GB: the deploy may be refused"; fi
-          if ls site/*/latest.json >/dev/null 2>&1; then
+          if ls site/*/latest.json >/dev/null 2>&1 || ! cmp -s site/terrain/index.json live-terrain-index.json; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           else
             echo "deploy=false" >> "$GITHUB_OUTPUT"

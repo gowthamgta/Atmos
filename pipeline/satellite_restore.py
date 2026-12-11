@@ -11,7 +11,7 @@ import argparse, json, os, sys
 
 import requests
 
-FOLDERS = ("bt", "bt-h9", "bt-global", "rgb-global", "rgb-h9", "rgb-msg", "amv")
+FOLDERS = ("bt", "bt-h9", "rgb-h9", "rgb-msg")
 
 
 def _fetch_all(urls: list[str], get) -> dict[str, bytes]:

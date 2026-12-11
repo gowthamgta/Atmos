@@ -61,7 +61,7 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
                     <button type="button" class="tile" [class.active]="radarActive()" [attr.aria-pressed]="radarActive()" (click)="toggleRadar()" title="IMD radar: what is falling now (observed, not a forecast)">
                       <app-icon name="radar" [size]="20" /><span class="tile-name">Radar</span><span class="tile-sub">RainViewer · IMD</span>
                     </button>
-                    <button type="button" class="tile" [class.active]="satelliteActive()" [attr.aria-pressed]="satelliteActive()" (click)="toggleSatellite()" title="Live global satellite mosaic, HRV Cloud RGB & infrared">
+                    <button type="button" class="tile" [class.active]="satelliteActive()" [attr.aria-pressed]="satelliteActive()" (click)="toggleSatellite()" title="Live South India satellite (Himawari-9 1 km & Meteosat-9 1.25 km RGB & infrared)">
                       <app-icon name="satellite" [size]="20" /><span class="tile-name">Satellite</span><span class="tile-sub">15 min</span>
                     </button>
                   </div>

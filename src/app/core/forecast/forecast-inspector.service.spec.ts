@@ -186,14 +186,14 @@ describe('ForecastInspectorService, numbers that belong to an earlier period', (
     expect(inspector.stale()).toBe(false);
   });
 
-  it('runs reverse geocoding outside India even when terrain tiles return null ground', async () => {
+  it('runs reverse geocoding inside South India box when district lookup is empty, and returns null outside', async () => {
     vi.useFakeTimers();
     const px = encodeFieldPixels(Float32Array.of(22, 22, 22, 22), MANIFEST.vars['t2m'].min, MANIFEST.vars['t2m'].max);
-    const reverse = vi.fn(async () => ({ name: 'London', region: 'United Kingdom' }));
-    const globalManifest: ForecastManifest = {
+    const reverse = vi.fn(async () => ({ name: 'Colombo', region: 'Sri Lanka' }));
+    const regManifest: ForecastManifest = {
       ...MANIFEST,
-      model: 'global',
-      grid: { latMax: 60, latMin: 0, lonMin: -10, lonMax: 80, step: 30, nx: 4, ny: 3 },
+      model: 'blend',
+      grid: { latMax: 20, latMin: 2, lonMin: 70, lonMax: 99, step: 0.1, nx: 291, ny: 181 },
     };
     const state = {
       timeMs: signal(hourMs(6)),
@@ -218,14 +218,13 @@ describe('ForecastInspectorService, numbers that belong to an earlier period', (
         {
           provide: ForecastCatalogService,
           useValue: {
-            manifest: signal(globalManifest),
-            globalManifest: signal(globalManifest),
+            manifest: signal(regManifest),
             status: () => 'ready',
-            validTimes: () => globalManifest.steps.map(s => Date.parse(s.valid)),
-            model: () => ({ id: 'global', groundKm: 28 }),
+            validTimes: () => regManifest.steps.map(s => Date.parse(s.valid)),
+            model: () => ({ id: 'blend', label: 'Kralveth Blend', groundKm: 9 }),
           },
         },
-        { provide: TerrainService, useValue: { ensureLoaded: () => Promise.resolve(null), prepareAt: () => Promise.resolve(), prepareGlobalAt: () => Promise.resolve(), pointTerrain: () => null } },
+        { provide: TerrainService, useValue: { ensureLoaded: () => Promise.resolve(null), prepareAt: () => Promise.resolve(), pointTerrain: () => null } },
         { provide: DistrictLookupService, useValue: { lookup: async () => ({ district: null, state: null }) } },
         { provide: PlaceSearchService, useValue: { reverse } },
         { provide: ConsensusService, useValue: { compute: async () => null } },
@@ -234,12 +233,17 @@ describe('ForecastInspectorService, numbers that belong to an earlier period', (
     });
     const inspector = TestBed.inject(ForecastInspectorService);
     inspector.skipHome();
+    inspector.select(6.927, 79.861);
+    TestBed.tick();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(reverse).toHaveBeenCalledWith(6.927, expect.closeTo(79.861, 4));
+    expect(inspector.point()?.placeName).toBe('Colombo');
+    expect(inspector.point()?.landFine).toBeNull();
+    expect(inspector.point()?.values['t2m']).toBeCloseTo(22, 1);
+
     inspector.select(51.5, -0.1);
     TestBed.tick();
     await vi.advanceTimersByTimeAsync(200);
-    expect(reverse).toHaveBeenCalledWith(51.5, expect.closeTo(-0.1, 4));
-    expect(inspector.point()?.placeName).toBe('London');
-    expect(inspector.point()?.landFine).toBeNull();
-    expect(inspector.point()?.values['t2m']).toBeCloseTo(22, 1);
+    expect(inspector.point()).toBeNull();
   });
 });

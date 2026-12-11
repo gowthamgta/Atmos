@@ -5,7 +5,6 @@ import { PlaceSearchService } from '../geo/place-search.service';
 import { FieldLoaderService } from './field-loader.service';
 import { ForecastCatalogService } from './forecast-catalog.service';
 import { ForecastStateService } from './forecast-state.service';
-import { GlobalForecastService } from './global-forecast.service';
 import { bracketSteps, sampleGrid, stepGrid } from './forecast.model';
 import { sampleRg16Bitmap } from './bitmap-sampler';
 import { PointForecast, blendTime, buildPointRows, inspectVars, summaryVars } from './point-forecast';
@@ -35,7 +34,6 @@ export class ForecastInspectorService {
   private readonly placeSearch = inject(PlaceSearchService);
   private readonly consensus = inject(ConsensusService);
   private readonly unitsService = inject(UnitsService);
-  private readonly globalForecast = inject(GlobalForecastService);
 
   /** The clicked location, or null when nothing is selected. */
   readonly selected = signal<{ lat: number; lon: number } | null>(null);
@@ -170,36 +168,26 @@ export class ForecastInspectorService {
     const manifest = this.catalog.manifest();
     const time = this.state.timeMs();
     if (!manifest || time === null) return;
-    const regGrid = manifest.grid;
-    const isGlobal = manifest.model === 'global' || regGrid.step * regGrid.nx >= 359;
-    const useRegional = !isGlobal && lat <= regGrid.latMax && lat >= regGrid.latMin && lon >= regGrid.lonMin && lon <= regGrid.lonMax && inForecastBox(lat, lon);
-    const useCatalogLoader = isGlobal || useRegional;
-    const activeManifest = isGlobal ? manifest : (useRegional ? manifest : await this.globalForecast.ensureManifest());
-    if (!activeManifest) {
-      this.point.set(null); // outside the forecast domain and no global run live yet
+    const g = manifest.grid;
+    if (lat > g.latMax || lat < g.latMin || lon < g.lonMin || lon > g.lonMax || !inForecastBox(lat, lon)) {
+      this.point.set(null); // outside the South India forecast domain
       this.settle(false);
       return;
     }
-    const g = activeManifest.grid;
-    const sampleLon = useRegional ? lon : ((((lon + 180) % 360) + 360) % 360) - 180;
-    if (lat > g.latMax || lat < g.latMin) {
-      this.point.set(null);
-      this.settle(false);
-      return;
-    }
+    const sampleLon = lon;
     const my = ++this.token;
     this.busy.set(true);
     this.armStale(my);
     let answered = false;
     try {
-      const times = useCatalogLoader ? this.catalog.validTimes() : activeManifest.steps.map(s => Date.parse(s.valid));
+      const times = this.catalog.validTimes();
       const { a, b, mix } = bracketSteps(times, time);
-      const hA = activeManifest.steps[a].h;
-      const hB = activeManifest.steps[b].h;
+      const hA = manifest.steps[a].h;
+      const hB = manifest.steps[b].h;
       const level = this.state.level();
       const detailed = this.detail();
       const wanted = detailed ? inspectVars(level) : summaryVars(this.state.activeLayer());
-      const pointCacheKey = `${lat}|${sampleLon}|${time}|${level}|${activeManifest.model}|${activeManifest.run}|${activeManifest.build ?? ''}`;
+      const pointCacheKey = `${lat}|${sampleLon}|${time}|${level}|${manifest.model}|${manifest.run}|${manifest.build ?? ''}`;
       const hit = this.pointValuesCache?.key === pointCacheKey ? this.pointValuesCache : null;
       const [place] = hit?.place
         ? [hit.place]
@@ -213,18 +201,16 @@ export class ForecastInspectorService {
       if (detailed) this.progress.set({ done, total: wanted.length });
       await Promise.all(
         missing.map(async id => {
-          const info = activeManifest.vars[id];
+          const info = manifest.vars[id];
           if (!info) {
             values[id] = NaN;
           } else {
-            const [bmpA, bmpB] = useCatalogLoader
-              ? await Promise.all([this.loader.get(id, hA, 'low'), this.loader.get(id, hB, 'low')])
-              : await Promise.all([this.globalForecast.getField(id, hA), this.globalForecast.getField(id, hB)]);
+            const [bmpA, bmpB] = await Promise.all([this.loader.get(id, hA, 'low'), this.loader.get(id, hB, 'low')]);
             if (!bmpA || !bmpB) {
               values[id] = NaN;
             } else {
-              const gA = stepGrid(activeManifest, hA);
-              const gB = stepGrid(activeManifest, hB);
+              const gA = stepGrid(manifest, hA);
+              const gB = stepGrid(manifest, hB);
               values[id] = blendTime(
                 sampleRg16Bitmap(bmpA, gA, lat, sampleLon, info.min, info.max),
                 sampleRg16Bitmap(bmpB, gB, lat, sampleLon, info.min, info.max),
@@ -237,30 +223,27 @@ export class ForecastInspectorService {
         })
       );
       if (my !== this.token) return;
-      const stepDeg = stepGrid(activeManifest, hA).step;
-      const groundKm = stepDeg < 0.15 ? 9 : Math.max(useRegional ? this.catalog.model().groundKm : 28, Math.round(stepDeg * 111));
-      const ground = hit?.ground ?? this.terrain.pointTerrain(lat, sampleLon, groundKm, activeManifest.grid);
+      const stepDeg = stepGrid(manifest, hA).step;
+      const groundKm = Math.max(this.catalog.model().groundKm, Math.round(stepDeg * 111));
+      const ground = hit?.ground ?? this.terrain.pointTerrain(lat, sampleLon, groundKm, manifest.grid);
       const needsReverse = !place.district && !place.state && !this.label() && (ground?.landFine === undefined || ground.landFine >= 0.25);
       const rev = hit ? hit.rev : (needsReverse ? await this.placeSearch.reverse(lat, sampleLon).catch(() => null) : null);
       if (my !== this.token) return;
       this.pointValuesCache = { key: pointCacheKey, values: { ...values }, place, ground, rev };
-      // the two layers worked out in the browser: the rain in the chosen period, and the category every model agrees on
       const layerId = this.state.activeLayerId();
       const from = this.state.rangeStartMs();
       const to = this.state.rangeEndMs();
-      const totalInfo = activeManifest.vars['raintot'];
+      const totalInfo = manifest.vars['raintot'];
       if (layerId === 'raintot' && totalInfo && from !== null && to !== null) {
         const totalAt = async (t: number): Promise<number> => {
           const s = bracketSteps(times, t);
-          const h1 = activeManifest.steps[s.a].h;
-          const h2 = activeManifest.steps[s.b].h;
-          const [x, y] = useCatalogLoader
-            ? await Promise.all([this.loader.get('raintot', h1), this.loader.get('raintot', h2)])
-            : await Promise.all([this.globalForecast.getField('raintot', h1), this.globalForecast.getField('raintot', h2)]);
+          const h1 = manifest.steps[s.a].h;
+          const h2 = manifest.steps[s.b].h;
+          const [x, y] = await Promise.all([this.loader.get('raintot', h1), this.loader.get('raintot', h2)]);
           if (!x || !y) return NaN;
           return blendTime(
-            sampleRg16Bitmap(x, stepGrid(activeManifest, h1), lat, sampleLon, totalInfo.min, totalInfo.max),
-            sampleRg16Bitmap(y, stepGrid(activeManifest, h2), lat, sampleLon, totalInfo.min, totalInfo.max),
+            sampleRg16Bitmap(x, stepGrid(manifest, h1), lat, sampleLon, totalInfo.min, totalInfo.max),
+            sampleRg16Bitmap(y, stepGrid(manifest, h2), lat, sampleLon, totalInfo.min, totalInfo.max),
             s.mix
           );
         };
@@ -268,7 +251,7 @@ export class ForecastInspectorService {
         const diff = atEnd - atStart;
         if (Number.isFinite(diff)) values['rainrange'] = diff < 0.15 ? 0 : Math.max(0, diff);
       }
-      if (useRegional && (layerId === 'extreme' || detailed) && !activeManifest.vars['extreme']) {
+      if ((layerId === 'extreme' || detailed) && !manifest.vars['extreme']) {
         const agreed = await this.consensus.compute(time);
         if (agreed) values['extreme'] = sampleGrid(agreed.values, INDIA_GRID, lat, lon);
       }
@@ -283,9 +266,9 @@ export class ForecastInspectorService {
         elevationM: ground?.fine ?? null,
         surfaceType: ground?.lulc ? lulcLabel(ground.lulc) : null,
         landFine: ground?.landFine ?? null,
-        modelId: activeManifest.model,
-        modelLabel: isGlobal ? this.catalog.model().label : (useRegional ? this.catalog.model().label : 'ECMWF 9km / AIFS 25km'),
-        run: activeManifest.run,
+        modelId: manifest.model,
+        modelLabel: this.catalog.model().label,
+        run: manifest.run,
         timeMs: time,
         rows: buildPointRows(values, ground, level, { timeMs: time, lat, lon }, this.unitsService.units()),
         values: { ...values },

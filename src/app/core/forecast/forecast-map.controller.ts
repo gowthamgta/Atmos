@@ -17,7 +17,6 @@ import { FieldLoaderService } from './field-loader.service';
 import { ForecastCatalogService } from './forecast-catalog.service';
 import { ForecastInspectorService } from './forecast-inspector.service';
 import { ForecastStateService } from './forecast-state.service';
-import { GlobalForecastService } from './global-forecast.service';
 import { TerrainService } from './terrain.service';
 import { ForecastManifest, bracketSteps, stepGrid } from './forecast.model';
 import { FORECAST_LAYERS, type ForecastLayerDef } from './forecast-layers';
@@ -45,13 +44,10 @@ export class ForecastMapController {
   private readonly consensus = inject(ConsensusService);
   private readonly meteogram = inject(MeteogramService);
   private readonly perf = inject(PerfMeterService);
-  private readonly globalForecast = inject(GlobalForecastService);
   private readonly lowPower = inject(LowPowerService);
 
   private map: MapLibreMap | null = null;
-  private globalLayer: ScalarFieldLayer | null = null;
   private layer: ScalarFieldLayer | null = null;
-  private globalToken = 0;
   private windLayer: WindParticlesLayer | null = null;
   private effects: EffectRef[] = [];
   private marker: Marker | null = null;
@@ -107,10 +103,6 @@ export class ForecastMapController {
     this.detach();
     this.map = map;
     void this.terrain.ensureLoaded().catch(() => null);
-    // Start loading global manifest only when a regional model is active (global model already loads via FieldLoaderService).
-    if (this.catalog.model().id !== 'global') void this.globalForecast.ensureManifest();
-    this.globalLayer = new ScalarFieldLayer('forecast-global-layer');
-    map.addLayer(this.globalLayer, beforeId);
     this.layer = new ScalarFieldLayer();
     map.addLayer(this.layer, beforeId);
     // the particle step needs no log, tan or cos per particle (see particle-system.ts), so these counts cost less than 1800 and 11000 did
@@ -140,7 +132,6 @@ export class ForecastMapController {
     this.marker?.remove();
     this.marker = null;
     this.token++;
-    this.globalToken++;
     this.windToken++;
     this.isobarToken++;
     if (this.isobarTimer) clearTimeout(this.isobarTimer);
@@ -151,12 +142,11 @@ export class ForecastMapController {
       this.removeLightningLayer(this.map);
     }
     this.stopLightning();
-    for (const l of [this.globalLayer, this.layer, this.windLayer]) {
+    for (const l of [this.layer, this.windLayer]) {
       if (this.map && l && this.map.getLayer(l.id)) this.map.removeLayer(l.id);
     }
     for (const bmp of this.rainRangeCache.values()) bmp.close();
     this.rainRangeCache.clear();
-    this.globalLayer = null;
     this.layer = null;
     this.windLayer = null;
     this.windCacheKey = '';
@@ -224,7 +214,6 @@ export class ForecastMapController {
     if (!layer) return;
     if (!def) {
       layer.setLayer(null);
-      this.globalLayer?.setLayer(null);
       return;
     }
     const consensusLayer = def.id === 'extreme' && manifest ? !manifest.vars['extreme'] : false; // multi-model consensus when the model lacks extreme
@@ -232,21 +221,11 @@ export class ForecastMapController {
     const rangeStart = this.state.rangeStartMs();          // read here so the layer redraws when the slider moves
     const rangeEnd = this.state.rangeEndMs();
     const terrain = this.terrain.data();
+    const modelBitmap = terrain ? this.terrain.modelGround(terrain, this.catalog.model().groundKm).bitmap : null;
     const relief = this.state.relief() ? RELIEF_STRENGTH : 0;
-    layer.setTerrain(terrain, null);
+    layer.setTerrain(terrain, modelBitmap);
     layer.setRelief(relief);
     layer.setLite(isPhone() || this.lowPower.lowPower());
-    const isGlobal = !manifest || manifest.model === 'global' || manifest.grid.step * manifest.grid.nx >= 359;
-    if (this.globalLayer) {
-      if (isGlobal) {
-        this.globalLayer.setLayer(null);
-      } else {
-        this.globalLayer.setTerrain(terrain, null);
-        this.globalLayer.setRelief(relief);
-        this.globalLayer.setLite(isPhone() || this.lowPower.lowPower());
-        void this.updateGlobalLayer(def, time ?? Date.now(), rangeStart, rangeEnd, ++this.globalToken);
-      }
-    }
     if (!manifest || time === null || validTimes.length === 0) {
       layer.setLayer(null);
       return;
@@ -305,49 +284,6 @@ export class ForecastMapController {
         applyBitmaps(bitmaps);
       })
       .catch(err => console.warn('[forecast] field load failed', err));
-  }
-
-  private async updateGlobalLayer(def: ForecastLayerDef, time: number, start: number | null, end: number | null, my: number): Promise<void> {
-    const gLayer = this.globalLayer;
-    if (!gLayer) return;
-    const gMan = await this.globalForecast.ensureManifest();
-    if (my !== this.globalToken || !this.globalLayer) return;
-    if (!gMan) {
-      gLayer.setLayer(null);
-      return;
-    }
-    if (def.id === 'raintot') {
-      await this.renderRainRange(gLayer, def, gMan, gMan.steps.map(s => Date.parse(s.valid)), h => this.globalForecast.getField('raintot', h), start, end, () => my === this.globalToken && !!this.globalLayer);
-      return;
-    }
-    const info = gMan.vars[def.varId];
-    const info2 = def.varId2 ? gMan.vars[def.varId2] : undefined;
-    if (!info || (def.varId2 && !info2)) {
-      gLayer.setLayer(null);
-      return;
-    }
-    const gTimes = gMan.steps.map(s => Date.parse(s.valid));
-    const { a, b, mix } = bracketSteps(gTimes, time);
-    const hA = gMan.steps[a].h;
-    const hB = gMan.steps[b].h;
-    const varIds = def.varId2 ? [def.varId, def.varId2] : [def.varId];
-    const bitmaps = await Promise.all(varIds.flatMap(v => [this.globalForecast.getField(v, hA), this.globalForecast.getField(v, hB)]));
-    if (my !== this.globalToken || !this.globalLayer || bitmaps.some(bmp => !bmp)) {
-      if (my === this.globalToken) gLayer.setLayer(null);
-      return;
-    }
-    const prefix = `${gMan.model}/${gMan.run}`;
-    const frame = (v: string, h: number, bitmap: ImageBitmap) => ({ key: `${prefix}/${v}/${h}`, bitmap, grid: stepGrid(gMan, h) });
-    gLayer.setGrid(gMan.grid);
-    gLayer.setLayer(def, [info.min, info.max], info2 ? [info2.min, info2.max] : undefined);
-    gLayer.setFrames(
-      frame(def.varId, hA, bitmaps[0]!),
-      frame(def.varId, hB, bitmaps[1]!),
-      mix,
-      def.varId2 ? frame(def.varId2, hA, bitmaps[2]!) : null,
-      def.varId2 ? frame(def.varId2, hB, bitmaps[3]!) : null,
-      time
-    );
   }
 
   /**
@@ -814,9 +750,9 @@ export class ForecastMapController {
   }
 
   private windCacheKey = '';
-  private windCacheFrame: { regData: any; globData: any } | null = null;
+  private windCacheFrame: any = null;
 
-  /** Feeds the particle layer both regional 1km wind and 25km global wind steps around the selected time. */
+  /** Feeds the particle layer South India wind steps around the selected time. */
   private updateWind(): void {
     const wind = this.windLayer;
     if (!wind) return;
@@ -832,17 +768,13 @@ export class ForecastMapController {
     }
 
     const my = ++this.windToken;
-    const targetTime = time ?? Date.now();
     if (manifest && time !== null && validTimes.length > 0 && manifest.vars[uVar] && manifest.vars[vVar]) {
       const { a, b, mix } = bracketSteps(validTimes, time);
       const hA = manifest.steps[a].h;
       const hB = manifest.steps[b].h;
       const key = `${manifest.model}/${manifest.run}.${manifest.build ?? ''}|${uVar}|${vVar}|${hA}|${hB}`;
       if (key === this.windCacheKey && this.windCacheFrame) {
-        const { regData, globData } = this.windCacheFrame;
-        const nextReg = regData ? { ...regData, mix } : null;
-        const nextGlob = globData ? { ...globData, mix } : undefined;
-        wind.setWind(nextReg ? { ...nextReg, global: nextGlob } : { ...nextGlob, global: nextGlob });
+        wind.setWind({ ...this.windCacheFrame, mix });
         wind.setVisible(true);
         return;
       }
@@ -891,80 +823,22 @@ export class ForecastMapController {
       };
     };
 
-    const loadGlobal = async () => {
-      if (this.catalog.model().id === 'global' || (manifest && (manifest.model === 'global' || manifest.grid.step * manifest.grid.nx >= 359))) return undefined;
-      const gMan = await this.globalForecast.ensureManifest();
-      if (!gMan || !gMan.vars[uVar] || !gMan.vars[vVar]) return undefined;
-      const gTimes = gMan.steps.map(s => Date.parse(s.valid));
-      if (gTimes.length === 0) return undefined;
-      const { a, b, mix } = bracketSteps(gTimes, targetTime);
-      const hA = gMan.steps[a].h;
-      const hB = gMan.steps[b].h;
-      const u = gMan.vars[uVar];
-      const v = gMan.vars[vVar];
-      const uMin = u.min ?? (u as any)?.lo ?? -30;
-      const uMax = u.max ?? (u as any)?.hi ?? 30;
-      const vMin = v.min ?? (v as any)?.lo ?? -30;
-      const vMax = v.max ?? (v as any)?.hi ?? 30;
-      const [uA, uB, vA, vB] = await Promise.all([
-        this.globalForecast.getField(uVar, hA), this.globalForecast.getField(uVar, hB),
-        this.globalForecast.getField(vVar, hA), this.globalForecast.getField(vVar, hB),
-      ]);
-      if (!uA || !uB || !vA || !vB) return undefined;
-      const gA = stepGrid(gMan, hA);
-      const gB = stepGrid(gMan, hB);
-      const sUA = decodeStridedFieldBitmap(uA, gA, uMin, uMax, 720);
-      let dUB = decodeStridedFieldBitmap(uB, gB, uMin, uMax, 720).values;
-      const sVA = decodeStridedFieldBitmap(vA, gA, vMin, vMax, 720);
-      let dVB = decodeStridedFieldBitmap(vB, gB, vMin, vMax, 720).values;
-      let dUA = sUA.values;
-      let dVA = sVA.values;
-      if (dUB.length !== dUA.length) {
-        dUB = dUA;
-        dVB = dVA;
-      }
-      return {
-        grid: sUA.grid,
-        uA: dUA,
-        uB: dUB,
-        vA: dVA,
-        vB: dVB,
-        mix,
-      };
-    };
-
-    let regData: any = null;
-    let globData: any = null;
-    const applyWind = () => {
-      if (my !== this.windToken || !this.windLayer) return;
-      if (!regData && !globData) {
-        wind.setVisible(false);
-        wind.setWind(null);
-        return;
-      }
-      if (regData?.key) {
-        this.windCacheKey = regData.key;
-        this.windCacheFrame = { regData, globData };
-      }
-      const frame = regData ? { ...regData, global: globData } : { ...globData, global: globData };
-      wind.setWind(frame);
-      wind.setVisible(true);
-    };
-
-    void loadGlobal().catch(() => undefined).then(g => {
-      if (my !== this.windToken || !this.windLayer) return;
-      if (g) {
-        globData = g;
-        applyWind();
-      }
-    });
-    void loadRegional().catch(() => null).then(r => {
-      if (my !== this.windToken || !this.windLayer) return;
-      if (r) {
-        regData = r;
-        applyWind();
-      }
-    });
+    void loadRegional()
+      .catch(() => null)
+      .then(regData => {
+        if (my !== this.windToken || !this.windLayer) return;
+        if (!regData) {
+          wind.setVisible(false);
+          wind.setWind(null);
+          return;
+        }
+        if (regData.key) {
+          this.windCacheKey = regData.key;
+          this.windCacheFrame = regData;
+        }
+        wind.setWind(regData);
+        wind.setVisible(true);
+      });
   }
 }
 

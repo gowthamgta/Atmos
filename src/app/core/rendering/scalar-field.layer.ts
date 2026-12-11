@@ -19,7 +19,6 @@ import {
 import type { TerrainData } from '../forecast/terrain.service';
 import { sameLattice } from '../forecast/terrain-ground';
 import { TERRAIN_TILE_GLSL, TerrainTileGpu } from './terrain-tile-gpu';
-import { GLOBAL_TERRAIN_TILE_GLSL, GlobalTerrainTileGpu } from './global-terrain-tile-gpu';
 import { PendingProgram } from './gl-program';
 
 const VERTEX = `#version 300 es
@@ -68,14 +67,6 @@ uniform sampler2D u_b2;      // second component, time B
 uniform sampler2D u_lut;
 uniform sampler2D u_demModel;  // the ground as the model sees it (forecast grid) + its land fraction
 uniform sampler2D u_demSmooth; // terrain smoothed over ~4 km
-uniform sampler2D u_demGlobal;      // global 0.1° DEM + land fraction
-uniform sampler2D u_demGlobalModel; // global 0.25° model ground
-uniform vec4 u_globalFineGrid;
-uniform ivec2 u_globalFineSize;
-uniform vec4 u_globalModelGrid;
-uniform ivec2 u_globalModelSize;
-uniform vec2 u_globalDemEnc;
-uniform int u_hasGlobalTerrain;
 uniform float u_mix;
 uniform float u_opacity;
 uniform vec2 u_enc;      // value range of the 16-bit encoding
@@ -109,7 +100,6 @@ out vec4 outColor;
 
 const float PI = 3.14159265358979;
 ${TERRAIN_TILE_GLSL}
-${GLOBAL_TERRAIN_TILE_GLSL}
 // Samples either GPU pre-decoded RG16F texture (1 single hardware linear lookup, with C1 Hermite remap when u_cubic != 0) or
 // direct RGBA8 packed fallback (4 texelFetch reads). Returns (value, weight of valid neighbours).
 vec2 sampleField(sampler2D tex, vec2 g, ivec2 size, vec2 enc) {
@@ -237,7 +227,6 @@ void main() {
   float lon = mx * 360.0 - 180.0;
   bool isGlobalGrid = u_grid.z * float(u_size.x) >= 359.0;
   bool onGround = !isGlobalGrid && u_terrainOn == 1 && lon >= u_terrainBox.x && lon <= u_terrainBox.z && lat >= u_terrainBox.y && lat <= u_terrainBox.w;
-  bool hasGlobalT = u_hasGlobalTerrain == 1;
   vec2 g = vec2(isGlobalGrid ? (mx * 360.0) / u_grid.z : (lon - u_grid.x) / u_grid.z, (u_grid.y - lat) / u_grid.z);
   vec2 gB = vec2(isGlobalGrid ? (mx * 360.0) / u_gridB.z : (lon - u_gridB.x) / u_gridB.z, (u_gridB.y - lat) / u_gridB.z);
   // Fade out over the last 12 cells (about 1.2 degrees) for regional grids; global grids wrap longitudinally.
@@ -261,46 +250,24 @@ void main() {
     v = length(vec2(first.x, second.x));
   }
 
-  // The ground under the pixel: zoom-adaptive Terrarium tiles (500m to 38m) everywhere, or regional 90m tiles
+  // The ground under the pixel: 250 m regional terrain tiles + WorldCover microclimate within South India
   vec2 model = vec2(0.0, 1.0);
   vec2 fineGround = vec2(0.0, 1.0);
   vec4 fineMicro = vec4(0.0);
   float fineLulc = 0.0;
   vec2 fineSlope = vec2(0.0);
-  bool usedGlobalTile = false;
-
-  if (hasGlobalT) {
-    vec2 fineBase = terrainAtEnc(u_demGlobal, u_globalFineGrid, u_globalFineSize, lat, lon, u_globalDemEnc);
-    model = u_grid.z < 0.15
-      ? fineBase
-      : terrainAtEnc(u_demGlobalModel, u_globalModelGrid, u_globalModelSize, lat, lon, u_globalDemEnc);
-    TerrainSample gts = globalTileSample(v_merc, lat, fineBase.y);
-    if (gts.valid > 0.5) {
-      usedGlobalTile = true;
-      fineGround = gts.ground;
-      if (u_relief > 0.0) fineSlope = gts.slope;
-    } else {
-      fineGround = fineBase;
-      if (u_relief > 0.0) fineSlope = slopeAtEnc(u_demGlobal, u_globalFineGrid, u_globalFineSize, lat, lon, u_globalDemEnc);
-    }
-  }
 
   if (onGround) {
     vec2 regModel = modelGroundAt(g, lat, lon);
     TerrainSample ts = tileSample(lat, lon);
-    if (ts.valid > 0.5) {
-      fineGround = ts.ground;
-      fineMicro = ts.micro;
-      fineLulc = ts.lulc;
-      if (u_relief > 0.0) fineSlope = ts.slope;
-      model = regModel;
-    } else if (!hasGlobalT) {
-      model = regModel;
-      fineGround = model;
-    }
+    model = regModel;
+    fineGround = ts.valid > 0.5 ? ts.ground : regModel;
+    fineMicro = ts.valid > 0.5 ? ts.micro : vec4(0.0);
+    fineLulc = ts.valid > 0.5 ? ts.lulc : 0.0;
+    if (u_relief > 0.0 && ts.valid > 0.5) fineSlope = ts.slope;
   }
 
-  bool hasAnyTerrain = (hasGlobalT || onGround) && (fineGround.y > 0.001 || fineGround.x > 0.0);
+  bool hasAnyTerrain = onGround && (fineGround.y > 0.001 || fineGround.x > 0.0);
   if (hasAnyTerrain && u_terrainMode != 0) {
     float dz = clamp(fineGround.x - model.x, -${f(MAX_TERRAIN_DELTA_M)}, ${f(MAX_TERRAIN_DELTA_M)});
     int m = u_terrainMode;
@@ -364,10 +331,9 @@ void main() {
   if (u_clear > 0.0) alpha *= smoothstep(u_clear, u_clear * u_clearFade, v);
 
   if (hasAnyTerrain) {
-    // 90 m / global relief: hills lit from the north-west, so mountains and valleys read through every layer
+    // 250 m relief: hills lit from the north-west, so the Ghats, Nilgiris and valleys read through every layer
     if (u_relief > 0.0) {
-      float slopeBoost = usedGlobalTile ? 4.2 : (onGround ? 3.5 : 12.0);
-      vec3 n = normalize(vec3(-fineSlope * slopeBoost, 1.0));
+      vec3 n = normalize(vec3(-fineSlope * 3.5, 1.0));
       vec3 light = normalize(vec3(-0.55, 0.55, 0.63));
       float shade = dot(n, light) / light.z;
       float relStr = u_terrainMode == 5 ? u_relief * 0.25 : u_relief;
@@ -422,8 +388,6 @@ const UNIFORMS = [
   'u_mix', 'u_opacity', 'u_enc', 'u_enc2', 'u_disp', 'u_gamma', 'u_clear', 'u_clearFade', 'u_grid', 'u_size', 'u_gridB', 'u_sizeB',
   'u_smoothGrid', 'u_smoothSize', 'u_modelGrid', 'u_modelSize', 'u_demEnc', 'u_terrainOn', 'u_groundOnNodes', 'u_terrainBox',
   'u_magnitude', 'u_terrainMode', 'u_relief', 'u_levelHeight', 'u_lite', 'u_cubic', 'u_hwLinear', 'u_sunParams', 'u_hasTime',
-  'u_demGlobal', 'u_demGlobalModel', 'u_globalFineGrid', 'u_globalFineSize', 'u_globalModelGrid', 'u_globalModelSize', 'u_globalDemEnc', 'u_hasGlobalTerrain',
-  'u_gTiles', 'u_gTileMap', 'u_hasGlobalTiles', 'u_gTileCountGlobal', 'u_gTileOrigin', 'u_gTileGrid', 'u_gMPerPx', 'u_gTerrarium',
   'u_tiles', 'u_tileMap', 'u_tileCount', 'u_tileOrigin', 'u_tilePx',
 ];
 
@@ -469,14 +433,10 @@ export class ScalarFieldLayer implements CustomLayerInterface {
   private modelBitmap: ImageBitmap | null = null;
   private demModelTex: WebGLTexture | null = null;
   private demSmoothTex: WebGLTexture | null = null;
-  private demGlobalTex: WebGLTexture | null = null;
-  private demGlobalModelTex: WebGLTexture | null = null;
   private smoothUploadedFor: TerrainData | null = null;
-  private globalUploadedFor: TerrainData | null = null;
   private modelUploaded: ImageBitmap | null = null;
-  /** The 90 m terrain tiles of the view on the GPU (shared code with the radar layer). */
+  /** The 250 m terrain tiles of the view on the GPU. */
   private readonly tiles = new TerrainTileGpu('forecast');
-  private readonly globalTiles = new GlobalTerrainTileGpu();
   private relief = 0;
   private lite = false;
   private visible = false;
@@ -502,7 +462,6 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     if (this.terrain === data && this.modelBitmap === modelBitmap) return;
     if (this.terrain !== data) {
       this.tiles.setTerrain(data?.smooth ? data : null, this.gl);   // new terrain: the tiles held are dropped
-      this.globalTiles.setMeta(data?.meta?.global);
     }
     this.terrain = data;
     this.modelBitmap = modelBitmap;
@@ -568,12 +527,8 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     this.lutTex = gl.createTexture();
     this.demModelTex = gl.createTexture();
     this.demSmoothTex = gl.createTexture();
-    this.demGlobalTex = gl.createTexture();
-    this.demGlobalModelTex = gl.createTexture();
     this.tiles.attach(map, gl);
-    this.globalTiles.attach(map, gl);
     this.smoothUploadedFor = null;
-    this.globalUploadedFor = null;
     this.modelUploaded = null;
     this.uploadQuad();
   }
@@ -581,9 +536,8 @@ export class ScalarFieldLayer implements CustomLayerInterface {
   onRemove(_map: MapLibreMap, gl: WebGL2RenderingContext): void {
     for (const tex of this.textures.values()) gl.deleteTexture(tex);
     this.textures.clear();
-    for (const tex of [this.lutTex, this.demModelTex, this.demSmoothTex, this.demGlobalTex, this.demGlobalModelTex]) if (tex) gl.deleteTexture(tex);
+    for (const tex of [this.lutTex, this.demModelTex, this.demSmoothTex]) if (tex) gl.deleteTexture(tex);
     this.tiles.detach(gl);
-    this.globalTiles.detach(gl);
     if (this.rawScratchTex) gl.deleteTexture(this.rawScratchTex);
     if (this.decodeFbo) gl.deleteFramebuffer(this.decodeFbo);
     if (this.decodeVbo) gl.deleteBuffer(this.decodeVbo);
@@ -597,7 +551,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     const handle = this.program ?? this.pending?.handle;
     if (handle) gl.deleteProgram(handle);
     this.pending = null;
-    this.lutTex = this.demModelTex = this.demSmoothTex = this.demGlobalTex = this.demGlobalModelTex = this.vbo = this.vao = this.program = null;
+    this.lutTex = this.demModelTex = this.demSmoothTex = this.vbo = this.vao = this.program = null;
     this.map = null;
     this.gl = null;
   }
@@ -630,20 +584,13 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       this.uploadTerrainImage(gl, this.demSmoothTex, this.terrain.smooth);
       this.smoothUploadedFor = this.terrain;
     }
-    if (this.terrain?.globalFine && this.terrain?.globalModel && this.globalUploadedFor !== this.terrain) {
-      this.uploadTerrainImage(gl, this.demGlobalTex, this.terrain.globalFine);
-      this.uploadTerrainImage(gl, this.demGlobalModelTex, this.terrain.globalModel);
-      this.globalUploadedFor = this.terrain;
-    }
     if (this.modelBitmap && this.modelUploaded !== this.modelBitmap) {
       this.uploadTerrainImage(gl, this.demModelTex, this.modelBitmap);
       this.modelUploaded = this.modelBitmap;
     }
     this.tiles.update(gl);
     const terrainOn = !!this.terrain?.smooth && this.smoothUploadedFor === this.terrain && this.modelUploaded !== null && this.tiles.ready;
-    const hasGlobalT = !!this.terrain?.meta.global && this.globalUploadedFor === this.terrain;
-    if (hasGlobalT) this.globalTiles.update(gl);
-    const terrainMode = (terrainOn || hasGlobalT) && def.terrain ? TERRAIN_MODE_CODE[def.terrain] : 0;
+    const terrainMode = terrainOn && def.terrain ? TERRAIN_MODE_CODE[def.terrain] : 0;
 
     gl.useProgram(program);
     gl.bindVertexArray(this.vao);
@@ -662,12 +609,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       bind(4, this.demModelTex);
       bind(7, this.demSmoothTex);
     }
-    if (hasGlobalT) {
-      bind(8, this.demGlobalTex);
-      bind(9, this.demGlobalModelTex);
-    }
     this.tiles.bind(gl, terrainOn);   // with no terrain the tile sampler still reads a 2D-array texture (a blank one), as the shader declares it
-    this.globalTiles.bind(gl, hasGlobalT);
 
     const u = this.uniforms;
     // Unused samplers must not alias a unit holding a different kind of texture; point them at unit 0.
@@ -680,8 +622,6 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     unit('u_b2', 6, magnitude);
     unit('u_demModel', 4, terrainOn);
     unit('u_demSmooth', 7, terrainOn);
-    unit('u_demGlobal', 8, hasGlobalT);
-    unit('u_demGlobalModel', 9, hasGlobalT);
     gl.uniform1i(u['u_magnitude'], magnitude ? 1 : 0);
     gl.uniform1f(u['u_mix'], this.mix);
     gl.uniform1f(u['u_opacity'], def.opacity);
@@ -700,7 +640,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     gl.uniform1i(u['u_terrainOn'], terrainOn ? 1 : 0);
     gl.uniform1i(u['u_groundOnNodes'], terrainOn && this.terrain && !sameLattice(grid, this.terrain.meta.grid) ? 1 : 0);
     gl.uniform1i(u['u_terrainMode'], terrainMode);
-    gl.uniform1f(u['u_relief'], (terrainOn || hasGlobalT) ? this.relief : 0);
+    gl.uniform1f(u['u_relief'], terrainOn ? this.relief : 0);
     gl.uniform1f(u['u_levelHeight'], def.levelHeightM ?? 0);
     gl.uniform1i(u['u_lite'], this.lite ? 1 : 0);
     gl.uniform1i(u['u_cubic'], this.cubicAt(grid) ? 1 : 0);
@@ -708,7 +648,6 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     gl.uniform3f(u['u_sunParams'], this.sunParams[0], this.sunParams[1], this.sunParams[2]);
     gl.uniform1i(u['u_hasTime'], this.hasTime ? 1 : 0);
     this.tiles.setUniforms(gl, u, terrainOn);
-    this.globalTiles.setUniforms(gl, u, hasGlobalT);
     const meta = this.terrain?.meta;
     if (terrainOn && meta) {
       const g4 = (name: string, g: ForecastGrid) => gl.uniform4f(u[name], g.lonMin, g.latMax, g.step, 0);
@@ -720,17 +659,6 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       gl.uniform4f(u['u_terrainBox'], meta.domain.lonMin, meta.domain.latMin, meta.domain.lonMax, meta.domain.latMax);
     } else {
       for (const name of ['u_smoothSize', 'u_modelSize']) gl.uniform2i(u[name], 1, 1);
-    }
-    gl.uniform1i(u['u_hasGlobalTerrain'], hasGlobalT ? 1 : 0);
-    if (hasGlobalT && meta?.global) {
-      gl.uniform4f(u['u_globalFineGrid'], meta.global.fine.lonMin, meta.global.fine.latMax, meta.global.fine.step, 0);
-      gl.uniform2i(u['u_globalFineSize'], meta.global.fine.nx, meta.global.fine.ny);
-      gl.uniform4f(u['u_globalModelGrid'], meta.global.model.lonMin, meta.global.model.latMax, meta.global.model.step, 0);
-      gl.uniform2i(u['u_globalModelSize'], meta.global.model.nx, meta.global.model.ny);
-      gl.uniform2f(u['u_globalDemEnc'], meta.global.min, meta.global.max);
-    } else {
-      gl.uniform2i(u['u_globalFineSize'], 1, 1);
-      gl.uniform2i(u['u_globalModelSize'], 1, 1);
     }
 
     const isGlobal = !!(this.grid && this.grid.step * this.grid.nx >= 359);

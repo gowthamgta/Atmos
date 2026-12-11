@@ -4,21 +4,18 @@ import { LightningKeyComponent } from '../map/lightning-key.component';
 import { MapLayerService } from '../../core/services/map-layer.service';
 import { SatelliteService } from '../../core/satellite/satellite.service';
 import { cloudTopGradient, greyScaleTempFromMeasured } from '../../core/satellite/satellite-image';
-import { OwnKind } from '../../core/satellite/own-products';
+import { CUSTOM_PRESETS, CUSTOM_SOURCES, CustomChannel, DEFAULT_CUSTOM as DEFAULT_RECIPE, OWN_KINDS, OWN_SATELLITES, OwnKind, OwnSatellite } from '../../core/satellite/own-products';
 
 const IST_OFFSET_MS = 5.5 * 3_600_000;
 
-/** "14:45 IST" for a time in epoch ms. */
 function istClock(ms: number): string {
   const d = new Date(ms + IST_OFFSET_MS);
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} IST`;
 }
 
-/** Where the labels of the cloud-top colour bar sit along it: the bar runs from +20 °C on the left to -85 °C on the right. */
-/** The same bar for our infrared, labelled with measured temperatures (the colours sit where greyScaleTempFromMeasured puts them). */
 const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((20 - greyScaleTempFromMeasured(t)) / 105) * 100 }));
 
-/** Controls for the live satellite picture (Meteosat-9): the frame loop, the Cloud-Top hover readout, and opacity. */
+/** Controls for the South India live satellite picture (Himawari-9 1 km & Meteosat-9 1.25 km). */
 @Component({
   selector: 'app-satellite-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -30,9 +27,9 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
           <span class="live" [class.off]="failed()" aria-hidden="true"></span>
           <div class="heading">
             <div class="title-row">
-              <strong>Global Satellite</strong>
+              <strong>{{ ownSat().name }}</strong>
             </div>
-            <span class="sub">Observed, {{ productLabel() }}</span>
+            <span class="sub">Observed · {{ productLabel() }}</span>
           </div>
           <div class="playback" role="group" aria-label="Playback controls">
             <button type="button" class="btn-step" (click)="sat.step(-1)" [disabled]="noLoop()" aria-label="Previous frame" title="Previous frame">
@@ -53,10 +50,50 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
         @if (failed()) {
           <p class="msg">The satellite service did not answer. It will try again in a few minutes.</p>
         } @else {
-            <div class="channel view3d" role="group" aria-label="Picture">
-              <button type="button" [class.on]="sat.source() === 'rgb'" [attr.aria-pressed]="sat.source() === 'rgb'" (click)="pick('rgb')" title="Global True Colour (day) &amp; IR clouds (night) from best satellite view angles">RGB</button>
-              <button type="button" [class.on]="sat.source() === 'infrared'" [attr.aria-pressed]="sat.source() === 'infrared'" (click)="pick('infrared')" title="Global cloud-top brightness temperature in Windy colours, day and night">Infrared</button>
+          <div class="channel" role="group" aria-label="Satellite">
+            @for (s of ownSatellites; track s.id) {
+              <button type="button" [class.on]="sat.ownSatellite() === s.id" [attr.aria-pressed]="sat.ownSatellite() === s.id" (click)="sat.setOwnSatellite(s.id)">{{ s.name }}</button>
+            }
+          </div>
+          <div class="channel view3d" role="group" aria-label="Picture">
+            <button type="button" [class.on]="sat.source() === 'rgb'" [attr.aria-pressed]="sat.source() === 'rgb'" (click)="pick('rgb')" title="Visible Cloud RGB (1 km Himawari-9 / 1.25 km Meteosat-9)">RGB</button>
+            <button type="button" [class.on]="sat.source() === 'infrared'" [attr.aria-pressed]="sat.source() === 'infrared'" (click)="pick('infrared')" title="Cloud-top brightness temperature in Windy colours, day and night">Infrared</button>
+          </div>
+
+          <div class="kinds full-only" role="group" aria-label="Product">
+            @for (k of extraKinds(); track k.id) {
+              <button type="button" class="kind" [class.on]="sat.source() === k.id" [attr.aria-pressed]="sat.source() === k.id" (click)="pick(k.id)" [title]="k.title">{{ k.label }}</button>
+            }
+          </div>
+
+          @if (sat.source() === 'custom') {
+            <div class="presets full-only">
+              @for (p of presets; track p.id) {
+                <button type="button" class="reset" [class.on]="isPreset(p.recipe)" (click)="sat.setCustom(p.recipe)" [title]="p.title">{{ p.label }}</button>
+              }
             </div>
+            <div class="custom full-only">
+              @for (c of sat.custom(); track $index) {
+                <div class="crow">
+                  <span class="cname" [class]="'cname c' + $index">{{ ['R', 'G', 'B'][$index] }}</span>
+                  <select [value]="c.source" (change)="setCustom($index, 'source', $event)" aria-label="Channel source">
+                    @for (src of customSources; track src.id) { <option [value]="src.id">{{ src.label }}</option> }
+                  </select>
+                  <input type="number" [value]="c.min" (change)="setCustom($index, 'min', $event)" title="Minimum (K)" aria-label="Minimum" />
+                  <input type="number" [value]="c.max" (change)="setCustom($index, 'max', $event)" title="Maximum (K)" aria-label="Maximum" />
+                  <input type="number" step="0.1" min="0.1" [value]="c.gamma" (change)="setCustom($index, 'gamma', $event)" title="Gamma" aria-label="Gamma" />
+                </div>
+              }
+              <button type="button" class="reset" (click)="resetCustom()">Reset</button>
+            </div>
+          }
+
+          @if (sat.ownEmpty() === 'night') {
+            <p class="hint3d">The RGB needs daylight: switching to infrared at night.</p>
+          } @else if (sat.ownEmpty() === 'none') {
+            <p class="hint3d">Waiting for the next South India satellite scan.</p>
+          }
+
           <div class="scan">
             <span>{{ timeLabel() }}</span>
             <span class="age">@if (sat.updatedAgoMinutes() !== null) { Updated {{ sat.updatedAgoMinutes()! < 1 ? 'just now' : sat.updatedAgoMinutes() + ' min ago' }} } @else if (sat.ageMinutes() !== null) { {{ sat.ageMinutes() }} min old } @else { Loading… }</span>
@@ -64,6 +101,7 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
           <input type="range" class="frames" min="0" [max]="Math.max(count() - 1, 0)" step="0.01" [value]="sat.position()" [disabled]="noLoop()" (input)="onFrame($event)" aria-label="Satellite time" />
           <div class="ends full-only"><span>{{ firstLabel() }}</span><span>{{ lastLabel() }}</span></div>
           @if (sat.loading()) { <div class="loading">Loading pictures…</div> }
+          @else if (historyHint()) { <div class="loading">Press play to load the last 4 hours.</div> }
         }
 
         @if (nightLegend()) {
@@ -76,7 +114,6 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
           </div>
         }
 
-        <!-- always there, at a fixed height, so the panel does not jump as the pointer moves on and off the cloud -->
         <div class="hover-readout" aria-live="polite" [title]="readoutTitle()">
           @if (sat.hoverReading(); as h) {
             <span class="hover-dot" [style.background]="h.color"></span>
@@ -96,7 +133,7 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
           <input type="range" min="0.2" max="1" step="0.05" [value]="sat.opacity()" (input)="onOpacity($event)" aria-label="Satellite opacity" />
         </label>
         <app-lightning-key class="full-only" />
-        <p class="note full-only">{{ ownNote }}</p>
+        <p class="note full-only">{{ ownSat().note }}</p>
       </section>
     }
   `,
@@ -104,12 +141,11 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
     :host { display: contents; }
     .panel { position: fixed; left: 12px; bottom: 12px; z-index: 900; width: min(316px, calc(100vw - 24px)); padding: 12px 14px; color: var(--text-primary); font-family: var(--font-body); font-size: 12px; }
     header { display: flex; align-items: center; gap: 10px; }
-    .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: none; flex: none; }
-    .live.off { background: var(--danger); box-shadow: none; }
+    .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+    .live.off { background: var(--danger); }
     .heading { flex: 1; min-width: 0; }
     .title-row { display: flex; align-items: center; gap: 6px; }
     .heading strong { display: block; font-size: 14px; white-space: nowrap; }
-    @keyframes pulse-glow { from { opacity: 0.55; } to { opacity: 1; } }
     .sub { color: var(--text-muted); font-size: 11px; }
     .playback { display: flex; align-items: center; gap: 4px; flex: none; }
     .btn-step { width: 26px; height: 32px; border-radius: 8px; border: 1px solid var(--glass-border); background: var(--surface-3); color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: background 0.15s, color 0.15s; }
@@ -121,11 +157,10 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
     button:focus-visible, input:focus-visible { outline: 2px solid var(--neon-cyan); outline-offset: 2px; }
     .channel { display: flex; gap: 2px; margin-top: 10px; padding: 2px; border-radius: 9px; background: var(--surface-3); }
     .channel button { flex: 1; padding: 5px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); font: inherit; font-weight: 600; cursor: pointer; }
-    .channel.off button { opacity: 0.5; cursor: default; }
     .channel button.on { background: var(--accent); color: #fff; }
     .view3d { margin-top: 6px; }
     .kinds { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-    .kind { padding: 4px 8px; border: 0; border-radius: 12px; background: var(--surface-3); color: var(--text-secondary); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .kind { padding: 4px 8px; border: 0; border-radius: 12px; background: var(--surface-3); color: var(--text-secondary); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
     .kind.on { background: var(--accent); color: #fff; }
     .custom { display: grid; gap: 4px; margin-top: 6px; font-size: 12px; }
     .crow { display: grid; grid-template-columns: 16px 1fr 52px 52px 44px; gap: 4px; align-items: center; }
@@ -135,6 +170,7 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
     .cname.c1 { color: #22c55e; }
     .cname.c2 { color: #3b82f6; }
     .reset { justify-self: end; padding: 3px 8px; border: 0; border-radius: 6px; background: var(--surface-3); color: var(--text-secondary); font: inherit; font-size: 11px; cursor: pointer; }
+    .reset.on { background: var(--accent); color: #fff; }
     .hint3d { margin: 6px 0 0; font-size: 11px; line-height: 1.4; color: var(--text-secondary); }
     .scan { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 10px 0 6px; color: var(--text-secondary); }
     .age { font-weight: 600; color: var(--text-primary); }
@@ -155,15 +191,9 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
     input[type=range] { width: 100%; margin: 0; accent-color: var(--neon-cyan); cursor: pointer; }
     .note { margin: 10px 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
     .presets { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-    /* compact (phones by default): the satellite, the pictures in one row that scrolls, the time and the slider */
     .panel.compact .full-only { display: none; }
-    .panel.compact .kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-    .panel.compact .kinds::-webkit-scrollbar { display: none; }
-    .panel.compact .kind { flex: none; }
     .panel.compact .hover-readout { display: none; }
-    /* a touch screen has no pointer to hover with */
     @media (pointer: coarse) { .hover-readout { display: none; } }
-    /* phones: keep it to a small card (time, slider) so the picture stays visible */
     @media (max-width: 700px) {
       .panel { bottom: 84px; width: min(280px, calc(100vw - 24px)); padding: 8px 10px; }
       .heading strong { font-size: 13px; }
@@ -176,8 +206,12 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
   `]
 })
 export class SatellitePanelComponent {
-  /** Phones start with the compact panel (the full one covered most of the screen); larger screens start expanded. */
   protected readonly expanded = signal(typeof window === 'undefined' || window.innerWidth > 700);
+  protected readonly presets = CUSTOM_PRESETS;
+  protected isPreset(recipe: readonly CustomChannel[]): boolean {
+    const c = this.sat.custom();
+    return recipe.every((r, i) => c[i] && r.source === c[i].source && r.min === c[i].min && r.max === c[i].max && r.gamma === c[i].gamma);
+  }
   protected readonly sat = inject(SatelliteService);
   private readonly layers = inject(MapLayerService);
   protected readonly Math = Math;
@@ -188,19 +222,27 @@ export class SatellitePanelComponent {
   protected readonly count = computed(() => this.sat.frames().length);
   protected readonly failed = this.sat.failed;
   protected readonly opacityPercent = computed(() => Math.round(this.sat.opacity() * 100));
-  /** The picture on the map is the infrared: the colour bar explains its colours. */
-  protected readonly nightLegend = computed(() => this.sat.source() === 'infrared');
+  protected readonly nightLegend = computed(() => this.sat.current()?.own.kind === 'infrared');
   protected readonly noLoop = computed(() => this.count() < 2 && this.sat.historyRequested());
-  protected readonly productLabel = computed(() => (this.sat.source() === 'rgb' ? 'Cloud RGB' : 'Infrared'));
+  protected readonly historyHint = computed(() => this.count() > 0 && !this.sat.historyRequested());
+  protected readonly productLabel = computed(() => {
+    const f = this.sat.current();
+    return f ? (OWN_KINDS.find(k => k.id === f.own.kind)?.label ?? '') : 'loading';
+  });
+  protected readonly ownSat = computed(() => OWN_SATELLITES[this.sat.ownSatellite()]);
+  protected readonly extraKinds = computed(() =>
+    OWN_KINDS.filter(k => k.id !== 'rgb' && k.id !== 'infrared' && this.ownSat().kinds.includes(k.id))
+  );
+  protected readonly ownSatellites = (Object.keys(OWN_SATELLITES) as OwnSatellite[]).map(id => ({ id, name: OWN_SATELLITES[id].name }));
+  protected readonly customSources = CUSTOM_SOURCES;
   protected readonly readoutTitle = computed(() => {
     const m = this.sat.hoverReading()?.measured;
     if (m) {
       const c = (k: number) => (Number.isNaN(k) ? '–' : `${(k - 273.15).toFixed(1)} °C (${k.toFixed(1)} K)`);
-      return `Measured cloud-top IR temperature: ${c(m.ir)}`;
+      return `Measured by ${this.ownSat().name}: ${this.ownSat().ir} µm ${c(m.ir)}, 6.2 µm ${c(m.wv62)}, 7.3 µm ${c(m.wv73)}`;
     }
-    return 'Hover the map anywhere to read cloud-top temperature and height';
+    return 'Hover the map to read measured cloud-top temperatures';
   });
-  protected readonly ownNote = 'Best-view-angle global mosaic: GOES-West, GOES-East, Meteosat-0°, Meteosat-9 & Himawari-9.';
   protected readonly timeLabel = computed(() => {
     const f = this.sat.current();
     return f ? istClock(f.timeMs) : '';
@@ -227,7 +269,6 @@ export class SatellitePanelComponent {
   }
 
   constructor() {
-    // fetch while the layer is on; stop refreshing and looping when it is off
     effect(() => {
       const on = this.active();
       untracked(() => (on ? this.sat.activate() : this.sat.deactivate()));
@@ -235,7 +276,17 @@ export class SatellitePanelComponent {
   }
 
   protected pick(kind: OwnKind): void {
-    this.sat.pickKind(kind);
+    if (this.ownSat().kinds.includes(kind)) this.sat.pickKind(kind);
+  }
+
+  protected setCustom(i: number, key: keyof CustomChannel, event: Event): void {
+    const v = parseFloat((event.target as HTMLInputElement | HTMLSelectElement).value);
+    if (!Number.isFinite(v)) return;
+    this.sat.setCustom(this.sat.custom().map((c, j) => (j === i ? { ...c, [key]: key === 'gamma' ? Math.max(0.1, v) : v } : c)));
+  }
+
+  protected resetCustom(): void {
+    this.sat.setCustom(DEFAULT_RECIPE);
   }
 
   protected onFrame(event: Event): void {

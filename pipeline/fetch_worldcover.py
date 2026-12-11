@@ -23,15 +23,37 @@ This module samples the 3° x 3° COGs to 1° x 1° tiles matching Atmos's terra
   - L2 (1.08 km): 100 x 100 cells
 """
 from __future__ import annotations
-import argparse, math, os, sys, time, urllib.error, urllib.request
+import argparse, io, math, os, sys, threading, time
 from typing import Dict, Tuple
 
 import numpy as np
 from PIL import Image
+import requests
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE_DIR = os.path.join(HERE, "cache", "worldcover")
 S3_BASE = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map"
+_COG_LOCKS: dict[str, threading.Lock] = {}
+_LOCK_GUARD = threading.Lock()
+_SESSION: requests.Session | None = None
+
+
+def _session() -> requests.Session:
+    global _SESSION
+    if _SESSION is None:
+        _SESSION = requests.Session()
+        adapter = requests.adapters.HTTPAdapter(pool_connections=32, pool_maxsize=32)
+        _SESSION.mount("https://", adapter)
+    return _SESSION
+
+
+def _cog_lock(cog_name: str) -> threading.Lock:
+    with _LOCK_GUARD:
+        lock = _COG_LOCKS.get(cog_name)
+        if lock is None:
+            lock = threading.Lock()
+            _COG_LOCKS[cog_name] = lock
+        return lock
 
 # Official ESA WorldCover RGB color palette for previews and visualization
 ESA_PALETTE: Dict[int, Tuple[int, int, int]] = {
@@ -73,42 +95,49 @@ def worldcover_cog_name(lat: int, lon: int) -> tuple[int, int, str]:
     return sw_lat, sw_lon, cog_name
 
 
-def fetch_worldcover_cog_subgrid(sw_lat: int, sw_lon: int, cog_name: str, cache_dir: str = CACHE_DIR, page: int = 3) -> np.ndarray | None:
-    """Fetches the 1500 x 1500 per degree overview (Page 3: 4500x4500 for 3°x3°) or Page 2 for a 3° x 3° block."""
+def fetch_worldcover_cog_subgrid(sw_lat: int, sw_lon: int, cog_name: str, cache_dir: str = CACHE_DIR, page: int = 4) -> np.ndarray | None:
+    """Fetches a coarse 3° x 3° overview page (default Page 4: 2250x2250, 750 px/deg) via two tiny HTTP Range requests."""
     os.makedirs(cache_dir, exist_ok=True)
-    # Check for existing cache (either page 3 or page 2)
-    cache_path_p3 = os.path.join(cache_dir, f"{cog_name}_p3.npy")
-    cache_path_orig = os.path.join(cache_dir, f"{cog_name}.npy")
-    if os.path.exists(cache_path_p3):
-        return np.load(cache_path_p3)
-    if os.path.exists(cache_path_orig):
-        return np.load(cache_path_orig)
-
-    url = f"{S3_BASE}/{cog_name}"
-    tmp_tif = os.path.join(cache_dir, f"{cog_name}.tmp.tif")
-    try:
-        import tifffile
-        # Stream the GeoTIFF in a single HTTP request for 10x throughput over individual range seeks
-        urllib.request.urlretrieve(url, tmp_tif)
-        with tifffile.TiffFile(tmp_tif) as tif:
-            arr = tif.pages[page].asarray().astype(np.uint8)
-            target_cache = cache_path_p3 if page == 3 else cache_path_orig
-            np.save(target_cache, arr)
-            return arr
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
+    cache_path = os.path.join(cache_dir, f"{cog_name}_p{page}.npy")
+    absent_path = os.path.join(cache_dir, f"{cog_name}.none")
+    with _cog_lock(cog_name):
+        if os.path.exists(absent_path):
             return None
-        print(f"  [worldcover] HTTP error {e.code} for {cog_name}", flush=True)
-        return None
-    except Exception as e:
-        print(f"  [worldcover] Note: {cog_name} not available or sea: {e}", flush=True)
-        return None
-    finally:
-        if os.path.exists(tmp_tif):
-            try:
-                os.remove(tmp_tif)
-            except Exception:
-                pass
+        if os.path.exists(cache_path):
+            return np.load(cache_path)
+
+        url = f"{S3_BASE}/{cog_name}"
+        sess = _session()
+        try:
+            import tifffile
+            r = sess.get(url, headers={"Range": "bytes=0-131071"}, timeout=30)
+            if r.status_code == 404:
+                open(absent_path, "w").close()
+                return None
+            r.raise_for_status()
+            with tifffile.TiffFile(io.BytesIO(r.content)) as tif:
+                p = tif.pages[min(page, len(tif.pages) - 1)]
+                start = p.dataoffsets[0]
+                end = p.dataoffsets[-1] + p.databytecounts[-1] - 1
+                r2 = sess.get(url, headers={"Range": f"bytes={start}-{end}"}, timeout=60)
+                r2.raise_for_status()
+                buf = r2.content
+                arr = np.zeros(p.shape, dtype=np.uint8)
+                th, tw = p.chunks[0], p.chunks[1]
+                ntx = (p.shape[1] + tw - 1) // tw
+                for idx, (off, bc) in enumerate(zip(p.dataoffsets, p.databytecounts)):
+                    tile_arr = p.decode(buf[off - start : off - start + bc], idx)[0][0, ..., 0]
+                    ty, tx = divmod(idx, ntx)
+                    y0, x0 = ty * th, tx * tw
+                    y1, x1 = min(y0 + th, p.shape[0]), min(x0 + tw, p.shape[1])
+                    arr[y0:y1, x0:x1] = tile_arr[: y1 - y0, : x1 - x0]
+            tmp_npy = f"{cache_path}.{os.getpid()}.tmp.npy"
+            np.save(tmp_npy, arr)
+            os.replace(tmp_npy, cache_path)
+            return arr
+        except Exception as e:
+            print(f"  [worldcover] Note: {cog_name} not available or sea: {e}", flush=True)
+            return None
 
 
 def get_worldcover_1deg(lat: int, lon: int, per_deg: int = 1200, cache_dir: str = CACHE_DIR) -> np.ndarray | None:

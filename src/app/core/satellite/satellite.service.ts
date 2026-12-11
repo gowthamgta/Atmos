@@ -1,53 +1,40 @@
 import { Injectable, OnDestroy, computed, signal } from '@angular/core';
 import type { SatelliteWorkerRequest, SatelliteWorkerResponse, SatelliteDecodeRequest } from './satellite.worker';
-import { CustomChannel, DEFAULT_CUSTOM, DataPack, OwnKind, OwnSatellite, readDataPack } from './own-products';
+import { CustomChannel, DEFAULT_CUSTOM, DataPack, OWN_SATELLITES, OwnIndex, OwnKind, OwnSatellite, autoKind, isDayKind, isShaderKind, readDataPack } from './own-products';
 import { isPhone } from '../ui/device-profile';
-import { GeoBounds, SATELLITE_BOUNDS, SATELLITE_HRV, SATELLITE_IR, SatelliteProduct } from './satellite.config';
+import { GeoBounds, SATELLITE_BOUNDS, SATELLITE_HRV, SATELLITE_IR, SatelliteProduct, productForTime } from './satellite.config';
 import { SatelliteHoverReading, classifyCloudTop, irTempToHeightKm } from './satellite-image';
 import type { FlowField } from './satellite-flow';
-
-export interface SatelliteHdTile {
-  id: string;
-  bounds: GeoBounds;
-  url: string;
-}
 
 export interface SatelliteFrame {
   timeMs: number;
   product: SatelliteProduct;
+  /** Object URL or remote URL of the finished overlay picture. */
   url: string;
-  tiles?: readonly SatelliteHdTile[];
-  regional?: { bounds: GeoBounds; url: string };
+  /** How much cloud is where, for smooth optical-flow motion during playback (satellite-flow.ts). */
+  motion?: unknown;
+  /** South India regional product metadata and brightness-temperature data pack. */
   own: { kind: OwnKind; satellite: OwnSatellite; bounds: GeoBounds; dataUrl: string; dataBounds?: GeoBounds; minK: number; spanK: number };
 }
 
-interface GlobalIndex {
-  bounds: GeoBounds;
-  offsetK?: number;
-  stepK?: number;
-  data?: { minK: number; spanK: number };
-  frames?: {
-    time: string;
-    file?: string;
-    tiles?: { id: string; bounds: GeoBounds; file: string }[];
-    files?: { rgb?: string; rgb_lo?: string; nightmicro?: string; data?: string };
-  }[];
-}
-
-const SATELLITE_SITE = 'https://gowthamgta.github.io/atmos-satellite/';
 const STEP_MS = 1100;
 const HOLD_MS = 1800;
 const CHECK_MS = 2 * 60_000;
+/** Frames newer than this use full 1 km resolution (larger screens, plus the newest 20 min on phones). */
+const FULL_DETAIL_MS = 60 * 60_000;
+const LOOP_MS = 4 * 3_600_000;
+const FIRST_FRAMES = 3;
 
 /**
- * Unified Global Satellite feed (`rgb-global/` and `bt-global/`) combining GOES-West, GOES-East,
- * Meteosat-0, Meteosat-9, and Himawari-9 stitched by best viewing angle on a Web Mercator grid,
- * with high-resolution regional IR (`bt/`) stacked seamlessly over India.
+ * South India Satellite feed (`rgb-h9/` Himawari-9 1 km & `rgb-msg/` Meteosat-9 1.25 km on `70..99°E, 2..20°N`),
+ * loading only the regional box with optical-flow playback and on-demand 4-hour history.
  */
 @Injectable({ providedIn: 'root' })
 export class SatelliteService implements OnDestroy {
   readonly frames = signal<SatelliteFrame[]>([]);
   readonly flows = signal<(FlowField | null)[]>([]);
+  private readonly flowCache = new Map<string, Promise<FlowField | null>>();
+  private readonly flowDone = new Map<string, FlowField>();
   readonly position = signal(0);
   readonly playing = signal(false);
   readonly loading = signal(false);
@@ -56,14 +43,10 @@ export class SatelliteService implements OnDestroy {
   readonly hoverReading = signal<SatelliteHoverReading | null>(null);
   readonly historyRequested = signal(false);
   readonly active = signal(false);
-  readonly source = signal<'rgb' | 'infrared'>(readMode());
+  readonly source = signal<OwnKind>(autoKind(readOwnSatellite(), isDayNow()));
+  private picked: OwnKind | null = null;
   readonly custom = signal<readonly CustomChannel[]>(readCustom());
-  /** Regional insets are disabled so the unified global mosaic renders cleanly worldwide with zero bounding box seams. */
-  readonly regionalIr = signal<{ bounds: GeoBounds; minK: number; spanK: number; url: string } | null>(null);
-  readonly regionalRgb = signal<{ bounds: GeoBounds; url: string; timeMs: number } | null>(null);
-  /** Global IR metadata kept for compatibility with global hover inspection. */
-  readonly globalIr = signal<{ bounds: GeoBounds; minK: number; spanK: number; url: string } | null>(null);
-  /** Always null in GeoColor global RGB mode (24/7 day+night). */
+  readonly ownSatellite = signal<OwnSatellite>(readOwnSatellite());
   readonly ownEmpty = signal<'night' | 'none' | null>(null);
 
   readonly current = computed<SatelliteFrame | null>(() => this.frames()[Math.round(this.position())] ?? null);
@@ -91,20 +74,48 @@ export class SatelliteService implements OnDestroy {
   private onVisible: (() => void) | null = null;
   private pack: { url: string; pack: DataPack } | null = null;
   private packLoading: string | null = null;
+  private readonly ownRgb = new Map<string, Promise<SatelliteFrame | null>>();
+
+  ngOnDestroy(): void {
+    this.deactivate();
+    if (this.onVisible && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisible);
+      this.onVisible = null;
+    }
+    for (const w of this.workers) w.terminate();
+    this.workers = [];
+    this.pending.clear();
+  }
 
   pickKind(kind: OwnKind): void {
-    const mode: 'rgb' | 'infrared' = kind === 'infrared' ? 'infrared' : 'rgb';
-    if (this.source() === mode) return;
-    this.source.set(mode);
-    try {
-      localStorage.setItem('atmosiq.satellite.mode', mode);
-    } catch {}
-    this.frames.set([]);
-    if (this.active()) void this.load();
+    this.picked = kind;
+    this.setSource(kind);
+  }
+
+  private wantedKind(): OwnKind {
+    const kinds = OWN_SATELLITES[this.ownSatellite()].kinds;
+    if (this.picked && kinds.includes(this.picked)) return this.picked;
+    return autoKind(this.ownSatellite(), isDayNow());
   }
 
   setSource(source: OwnKind): void {
-    this.pickKind(source);
+    if (this.source() === source) return;
+    this.source.set(source);
+    this.ownEmpty.set(null);
+    if (this.active()) void this.load();
+  }
+
+  setOwnSatellite(sat: OwnSatellite): void {
+    if (this.ownSatellite() === sat) return;
+    this.ownSatellite.set(sat);
+    try {
+      localStorage.setItem('atmosiq.satellite.ownSatellite', sat);
+    } catch {}
+    this.pause();
+    this.frames.set([]);
+    const kind = this.wantedKind();
+    if (kind !== this.source()) this.setSource(kind);
+    else if (this.active()) void this.load();
   }
 
   setCustom(custom: readonly CustomChannel[]): void {
@@ -136,37 +147,25 @@ export class SatelliteService implements OnDestroy {
     this.checkTimer = null;
     if (this.clockTimer !== null) clearInterval(this.clockTimer);
     this.clockTimer = null;
-    if (this.onVisible && typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', this.onVisible);
-      this.onVisible = null;
-    }
     this.loadToken++;
     this.loading.set(false);
     this.historyRequested.set(false);
     this.playWhenReady = false;
   }
 
-  ngOnDestroy(): void {
-    this.deactivate();
-    for (const worker of this.workers) {
-      try {
-        worker.terminate();
-      } catch {}
-    }
-    this.workers = [];
-    for (const [id, done] of this.pending) done({ id, error: 'destroyed' });
-    this.pending.clear();
-    this.packLoading = null;
-    this.pack = null;
-  }
-
   inspectAt(lat: number, lon: number): void {
     this.lastHoverCoords = { lat, lon };
     const own = this.current()?.own;
-    if (!own?.dataUrl) {
-      this.hoverReading.set(null);
-      return;
-    }
+    if (own) this.inspectOwn(own, lat, lon);
+    else this.hoverReading.set(null);
+  }
+
+  clearHover(): void {
+    this.lastHoverCoords = null;
+    if (this.hoverReading() !== null) this.hoverReading.set(null);
+  }
+
+  private inspectOwn(own: NonNullable<SatelliteFrame['own']>, lat: number, lon: number): void {
     const pack = this.pack?.url === own.dataUrl ? this.pack.pack : null;
     if (!pack) {
       this.hoverReading.set(null);
@@ -175,12 +174,7 @@ export class SatelliteService implements OnDestroy {
         void this.decodePack(own.dataUrl).then(p => {
           if (this.packLoading !== own.dataUrl) return;
           this.packLoading = null;
-          if (p) {
-            this.pack = {
-              url: own.dataUrl,
-              pack: { ...p, bounds: own.dataBounds ?? own.bounds, minK: own.minK, spanK: own.spanK },
-            };
-          }
+          if (p) this.pack = { url: own.dataUrl, pack: { ...p, bounds: own.dataBounds ?? own.bounds, minK: own.minK, spanK: own.spanK } };
           if (p && this.lastHoverCoords) this.inspectAt(this.lastHoverCoords.lat, this.lastHoverCoords.lon);
         });
       }
@@ -196,20 +190,201 @@ export class SatelliteService implements OnDestroy {
     this.hoverReading.set({ lat, lon, tempC, heightKm: irTempToHeightKm(tempC), label, color, measured: k });
   }
 
-  clearHover(): void {
-    this.lastHoverCoords = null;
-    if (this.hoverReading() !== null) this.hoverReading.set(null);
-  }
-
   private decodePack(url: string): Promise<{ w: number; h: number; rgb: Uint8Array } | null> {
     if (typeof Worker === 'undefined') return Promise.resolve(null);
-    if (this.workers.length === 0) this.workers = [this.createWorker()];
+    if (this.workers.length === 0) this.workers = Array.from({ length: SatelliteService.poolSize() }, () => this.createWorker());
     const worker = this.workers[this.turn++ % this.workers.length];
     const id = this.nextRequest++;
     return new Promise(resolve => {
       this.pending.set(id, r => resolve('pack' in r ? r.pack : null));
       worker.postMessage({ id, decode: url } satisfies SatelliteDecodeRequest);
     });
+  }
+
+  private async loadOwn(token: number, kind: OwnKind, satellite: OwnSatellite): Promise<void> {
+    const base = OWN_SATELLITES[satellite].base;
+    if (this.frames().length === 0) this.loading.set(true);
+    this.failed.set(false);
+    try {
+      const res = await fetch(`${base}index.json?t=${Date.now()}`, { cache: 'no-cache' });
+      if (token !== this.loadToken) return;
+      if (!res.ok) throw new Error(String(res.status));
+      const index = (await res.json()) as OwnIndex;
+      const published = Date.parse(res.headers.get('last-modified') ?? '');
+      if (Number.isFinite(published)) this.updatedAtMs.set(published);
+      if (token !== this.loadToken || this.source() !== kind || this.ownSatellite() !== satellite) return;
+
+      // Fall back seamlessly to Himawari-9 if Meteosat-9 is missing or stale (> 75 min) and user hasn't locked MSG
+      const newestFrameTime = index.frames?.length ? Date.parse(index.frames[index.frames.length - 1].time) : 0;
+      const isStale = !newestFrameTime || (Date.now() - newestFrameTime) > 75 * 60_000;
+      if (isStale && satellite === 'msg' && localStorage.getItem('atmosiq.satellite.ownSatellite') !== 'msg') {
+        this.setOwnSatellite('h9');
+        return;
+      }
+      const following = this.position() >= this.frames().length - 1;
+      let shown: OwnKind = kind;
+      if (kind === 'rgb') {
+        if (index.frames.some(f => f.files.rgb)) {
+          await this.loadOwnRgb(token, index, satellite, base, following);
+          return;
+        }
+        const colour: OwnKind = satellite === 'msg' ? 'natural' : 'truecolor';
+        shown = index.frames.some(f => f.files[colour]) ? colour : 'infrared';
+      }
+      const picture = isShaderKind(shown) ? 'data' : shown;
+      const list: SatelliteFrame[] = [];
+      for (const f of loopFrames(index.frames, this.historyRequested())) {
+        const file = f.files[picture];
+        const data = f.files.data;
+        const timeMs = Date.parse(f.time);
+        if (!file || !data || !Number.isFinite(timeMs)) continue;
+        list.push({
+          timeMs,
+          product: isDayKind(shown) ? SATELLITE_HRV : SATELLITE_IR,
+          url: base + file,
+          own: { kind: shown, satellite, bounds: index.bounds, dataUrl: base + data, minK: index.data.minK, spanK: index.data.spanK },
+        });
+      }
+      this.setLoop(list, following);
+      this.flows.set([]);
+      this.ownEmpty.set(list.length === 0 ? (isDayKind(kind) && index.frames.length > 0 ? 'night' : 'none') : null);
+    } catch {
+      if (token === this.loadToken) this.failed.set(this.frames().length === 0);
+    } finally {
+      if (token === this.loadToken) this.loading.set(false);
+    }
+  }
+
+  private async loadOwnRgb(token: number, index: OwnIndex, satellite: OwnSatellite, base: string, following: boolean): Promise<void> {
+    const newest = Date.parse(index.frames[index.frames.length - 1]?.time ?? '');
+    const items = loopFrames(index.frames, this.historyRequested())
+      .map(f => {
+        const timeMs = Date.parse(f.time);
+        const full = (!isPhone() && newest - timeMs <= FULL_DETAIL_MS) || (newest - timeMs <= 20 * 60_000);
+        return { timeMs, file: (full ? f.files.rgb : f.files.rgb_lo) ?? f.files.rgb ?? f.files.rgb_lo, data: f.files.data };
+      })
+      .filter((f): f is { timeMs: number; file: string; data: string } => Number.isFinite(f.timeMs) && !!f.file && !!f.data);
+    if (items.length === 0) {
+      this.frames.set([]);
+      this.ownEmpty.set(index.frames.length > 0 ? 'night' : 'none');
+      return;
+    }
+    this.ownEmpty.set(null);
+    const build = (it: (typeof items)[number]): Promise<SatelliteFrame | null> => {
+      const url = base + it.file;
+      let p = this.ownRgb.get(url);
+      if (!p) {
+        p = fetch(url)
+          .then(r => (r.ok ? r.blob() : null))
+          .then(blob => (blob ? this.process(blob) : null))
+          .then(res => res && {
+            timeMs: it.timeMs,
+            product: SATELLITE_HRV,
+            url: res.url,
+            motion: res.motion,
+            own: { kind: 'rgb', satellite, bounds: SATELLITE_BOUNDS, dataBounds: index.bounds, dataUrl: base + it.data, minK: index.data.minK, spanK: index.data.spanK },
+          } satisfies SatelliteFrame)
+          .catch(() => null);
+        p.then(f => { if (!f) this.ownRgb.delete(url); });
+        this.ownRgb.set(url, p);
+      }
+      return p;
+    };
+    const publish = async (): Promise<void> => {
+      const built = (await Promise.all(items.map(it => (this.ownRgb.has(base + it.file) ? build(it) : Promise.resolve(null))))).filter((f): f is SatelliteFrame => !!f);
+      if (token !== this.loadToken || this.source() !== 'rgb' || this.ownSatellite() !== satellite) return;
+      this.setLoop(built, following);
+      void this.updateFlows(built);
+    };
+    await build(items[items.length - 1]);
+    await publish();
+    for (let i = items.length - 2; i >= 0; i -= 3) {
+      await Promise.all(items.slice(Math.max(0, i - 2), i + 1).map(build));
+      if (token !== this.loadToken) return;
+      await publish();
+    }
+    const keep = new Set(items.map(it => base + it.file));
+    for (const [url, p] of this.ownRgb) {
+      if (keep.has(url) || !url.startsWith(base)) continue;
+      this.ownRgb.delete(url);
+      void p.then(f => f && URL.revokeObjectURL(f.url));
+    }
+  }
+
+  async load(): Promise<void> {
+    const token = ++this.loadToken;
+    const kind = this.wantedKind();
+    if (kind !== this.source()) {
+      this.source.set(kind);
+      this.frames.set([]);
+    }
+    return this.loadOwn(token, kind, this.ownSatellite());
+  }
+
+  requestHistory(): void {
+    if (this.historyRequested()) return;
+    this.historyRequested.set(true);
+    if (this.active()) void this.load();
+  }
+
+  private setLoop(list: SatelliteFrame[], following: boolean): void {
+    const old = this.frames();
+    const shift = old.length > 0 && list.length > 0 ? list.filter(f => f.timeMs < old[0].timeMs).length - old.filter(f => f.timeMs < list[0].timeMs).length : 0;
+    const onNewest = old.length > 0 ? this.position() >= old.length - 1 : following;
+    this.frames.set(list);
+    const top = Math.max(0, list.length - 1);
+    this.position.update(p => (onNewest ? top : Math.min(Math.max(p + shift, 0), top)));
+    if (this.playWhenReady && list.length >= 2) {
+      this.playWhenReady = false;
+      this.play();
+    }
+  }
+
+  private process(picture: Blob): Promise<{ url: string; motion?: unknown } | null> {
+    if (typeof Worker === 'undefined') return Promise.resolve(null);
+    if (this.workers.length === 0) this.workers = Array.from({ length: SatelliteService.poolSize() }, () => this.createWorker());
+    const worker = this.workers[this.turn++ % this.workers.length];
+    const id = this.nextRequest++;
+    return new Promise(resolve => {
+      this.pending.set(id, r => resolve('png' in r ? { url: URL.createObjectURL(r.png), motion: r.motion } : null));
+      worker.postMessage({ id, picture } satisfies SatelliteWorkerRequest);
+    });
+  }
+
+  private async updateFlows(list: readonly SatelliteFrame[]): Promise<void> {
+    const keyOf = (i: number) => `${list[i].url}|${list[i + 1].url}`;
+    const show = () => {
+      if (this.frames() !== list) return;
+      this.flows.set(list.map((_, i) => (i + 1 < list.length ? this.flowDone.get(keyOf(i)) ?? null : null)));
+    };
+    show();
+    for (const key of [...this.flowCache.keys()]) if (!list.some((_, i) => i + 1 < list.length && keyOf(i) === key)) { this.flowCache.delete(key); this.flowDone.delete(key); }
+    for (let i = 0; i + 1 < list.length; i++) {
+      const a = list[i];
+      const b = list[i + 1];
+      if (!a.motion || !b.motion || a.product.id !== b.product.id) continue;
+      const key = keyOf(i);
+      if (!this.flowCache.has(key)) this.flowCache.set(key, this.flowBetween(a.motion, b.motion));
+      const field = await this.flowCache.get(key)!;
+      if (field) this.flowDone.set(key, field);
+      show();
+    }
+  }
+
+  private flowBetween(a: unknown, b: unknown): Promise<FlowField | null> {
+    if (typeof Worker === 'undefined') return Promise.resolve(null);
+    if (this.workers.length === 0) this.workers = Array.from({ length: SatelliteService.poolSize() }, () => this.createWorker());
+    const worker = this.workers[this.turn++ % this.workers.length];
+    const id = this.nextRequest++;
+    return new Promise(resolve => {
+      this.pending.set(id, r => resolve('field' in r ? r.field : null));
+      worker.postMessage({ id, flow: { a: a as never, b: b as never } });
+    });
+  }
+
+  private static poolSize(): number {
+    const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 2;
+    return !isPhone() && cores >= 6 ? 2 : 1;
   }
 
   private createWorker(): Worker {
@@ -219,142 +394,7 @@ export class SatelliteService implements OnDestroy {
       this.pending.delete(e.data.id);
       done?.(e.data);
     };
-    worker.onerror = () => {
-      this.workers = this.workers.filter(w => w !== worker);
-      try {
-        worker.terminate();
-      } catch {}
-      for (const [id, done] of this.pending) done({ id, error: 'worker crashed' });
-      this.pending.clear();
-      this.packLoading = null;
-    };
     return worker;
-  }
-
-  async load(): Promise<void> {
-    const token = ++this.loadToken;
-    const mode = this.source();
-    if (this.frames().length === 0) this.loading.set(true);
-    this.failed.set(false);
-    this.ownEmpty.set(null);
-
-    try {
-      const cacheBust = `?t=${Math.floor(Date.now() / 30_000)}`;
-      const [btRes, rgbRes, msgRes] = await Promise.all([
-        fetch(`${SATELLITE_SITE}bt-global/index.json${cacheBust}`),
-        mode === 'rgb' ? fetch(`${SATELLITE_SITE}rgb-global/index.json${cacheBust}`) : Promise.resolve(null),
-        mode === 'rgb' ? fetch(`${SATELLITE_SITE}rgb-msg/index.json${cacheBust}`).catch(() => null) : Promise.resolve(null),
-      ]);
-      if (token !== this.loadToken || this.source() !== mode) return;
-
-      const btIdx = btRes.ok ? ((await btRes.json()) as GlobalIndex) : null;
-      const msgIdx = msgRes?.ok ? ((await msgRes.json()) as GlobalIndex) : null;
-      const btBase = `${SATELLITE_SITE}bt-global/`;
-      const msgBase = `${SATELLITE_SITE}rgb-msg/`;
-      const btFrames = btIdx?.frames ?? [];
-      const btMinK = btIdx?.offsetK ?? 180;
-      const btSpanK = (btIdx?.stepK ?? 0.5) * 255;
-      const latestBt = btFrames[btFrames.length - 1];
-      if (btIdx && latestBt?.file) {
-        this.globalIr.set({ bounds: btIdx.bounds, minK: btMinK, spanK: btSpanK, url: btBase + latestBt.file });
-      }
-
-      const following = this.position() >= Math.max(this.frames().length - 1, 0);
-
-      if (mode === 'rgb' && rgbRes?.ok) {
-        const rgbIdx = (await rgbRes.json()) as GlobalIndex;
-        const published = Date.parse(rgbRes.headers.get('last-modified') ?? '');
-        if (Number.isFinite(published)) this.updatedAtMs.set(published);
-        const rgbBase = `${SATELLITE_SITE}rgb-global/`;
-        const msgRgbFrames = (msgIdx?.frames ?? [])
-          .map(m => ({ t: Date.parse(m.time), file: m.files?.rgb }))
-          .filter((m): m is { t: number; file: string } => Number.isFinite(m.t) && !!m.file);
-        const latestMsgRgb = msgRgbFrames[msgRgbFrames.length - 1];
-        if (latestMsgRgb && msgIdx?.bounds) {
-          this.regionalRgb.set({ bounds: msgIdx.bounds, url: msgBase + latestMsgRgb.file, timeMs: latestMsgRgb.t });
-        } else {
-          this.regionalRgb.set(null);
-        }
-        const list: SatelliteFrame[] = [];
-        for (const f of rgbIdx.frames ?? []) {
-          const timeMs = Date.parse(f.time);
-          if (!f.file || !Number.isFinite(timeMs)) continue;
-          const matchingBt = btFrames.find(b => b.time === f.time)?.file ?? latestBt?.file ?? '';
-          const bestMsg = msgRgbFrames.reduce<{ t: number; file: string } | null>(
-            (best, m) => (Math.abs(m.t - timeMs) <= 45 * 60_000 && (!best || Math.abs(m.t - timeMs) < Math.abs(best.t - timeMs)) ? m : best),
-            null
-          );
-          list.push({
-            timeMs,
-            product: SATELLITE_HRV,
-            url: rgbBase + f.file,
-            tiles: f.tiles?.map(t => ({ id: t.id, bounds: t.bounds, url: rgbBase + t.file })),
-            regional: bestMsg && msgIdx?.bounds ? { bounds: msgIdx.bounds, url: msgBase + bestMsg.file } : undefined,
-            own: {
-              kind: 'rgb',
-              satellite: 'h9',
-              bounds: rgbIdx.bounds,
-              dataUrl: matchingBt ? btBase + matchingBt : '',
-              dataBounds: btIdx?.bounds,
-              minK: btMinK,
-              spanK: btSpanK,
-            },
-          });
-        }
-        if (list.length > 0) {
-          this.setLoop(list, following);
-          return;
-        }
-      }
-
-      // Infrared mode (or fallback if rgb-global is unavailable)
-      if (!btIdx || btFrames.length === 0) {
-        throw new Error('No global satellite frames available');
-      }
-      const published = Date.parse(btRes.headers.get('last-modified') ?? '');
-      if (Number.isFinite(published)) this.updatedAtMs.set(published);
-      const list: SatelliteFrame[] = [];
-      for (const f of btFrames) {
-        const timeMs = Date.parse(f.time);
-        if (!f.file || !Number.isFinite(timeMs)) continue;
-        list.push({
-          timeMs,
-          product: SATELLITE_IR,
-          url: btBase + f.file,
-          tiles: f.tiles?.map(t => ({ id: t.id, bounds: t.bounds, url: btBase + t.file })),
-          own: {
-            kind: 'infrared',
-            satellite: 'h9',
-            bounds: btIdx.bounds,
-            dataUrl: btBase + f.file,
-            dataBounds: btIdx.bounds,
-            minK: btMinK,
-            spanK: btSpanK,
-          },
-        });
-      }
-      this.setLoop(list, following);
-    } catch {
-      if (token === this.loadToken) this.failed.set(this.frames().length === 0);
-    } finally {
-      if (token === this.loadToken) this.loading.set(false);
-    }
-  }
-
-  requestHistory(): void {
-    this.historyRequested.set(true);
-  }
-
-  private setLoop(list: SatelliteFrame[], following: boolean): void {
-    const old = this.frames();
-    const onNewest = old.length > 0 ? this.position() >= old.length - 1 : following;
-    this.frames.set(list);
-    const top = Math.max(0, list.length - 1);
-    this.position.update(p => (onNewest ? top : Math.min(Math.max(p, 0), top)));
-    if (this.playWhenReady && list.length >= 2) {
-      this.playWhenReady = false;
-      this.play();
-    }
   }
 
   setFrame(i: number): void {
@@ -416,12 +456,8 @@ export class SatelliteService implements OnDestroy {
   }
 }
 
-function readMode(): 'rgb' | 'infrared' {
-  try {
-    return localStorage.getItem('atmosiq.satellite.mode') === 'infrared' ? 'infrared' : 'rgb';
-  } catch {
-    return 'rgb';
-  }
+function isDayNow(): boolean {
+  return productForTime(Date.now()).id === 'hrv';
 }
 
 function readCustom(): readonly CustomChannel[] {
@@ -430,4 +466,29 @@ function readCustom(): readonly CustomChannel[] {
     if (Array.isArray(v) && v.length === 3 && v.every(c => [c.source, c.min, c.max, c.gamma].every(x => typeof x === 'number'))) return v;
   } catch {}
   return DEFAULT_CUSTOM;
+}
+
+function readOwnSatellite(): OwnSatellite {
+  try {
+    const pref = localStorage.getItem('atmosiq.satellite.ownSatellite');
+    return pref === 'msg' ? 'msg' : 'h9';
+  } catch {
+    return 'h9';
+  }
+}
+
+function loopFrames<T extends { time: string }>(frames: readonly T[], history: boolean): T[] {
+  if (frames.length === 0) return [];
+  if (!history) return frames.slice(-FIRST_FRAMES);
+  const newest = Date.parse(frames[frames.length - 1].time);
+  let lastKept = Infinity;
+  const out: T[] = [];
+  for (let i = frames.length - 1; i >= 0; i--) {
+    const t = Date.parse(frames[i].time);
+    if (newest - t > LOOP_MS) break;
+    if (isPhone() && newest - t > FULL_DETAIL_MS && lastKept - t < 29 * 60_000) continue;
+    out.unshift(frames[i]);
+    lastKept = t;
+  }
+  return out;
 }

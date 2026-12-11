@@ -208,7 +208,8 @@ export class TerrainTileGpu {
   update(gl: WebGL2RenderingContext): void {
     const data = this.terrain;
     if (!data || !data.smooth || !data.meta.tiles?.length || !this.map) return;
-    const level = terrainLevelForZoom(this.map.getZoom());
+    const wantedLevel = terrainLevelForZoom(this.map.getZoom());
+    const level = (data.meta.levels.some(l => l.id === wantedLevel) ? wantedLevel : data.meta.levels[0]?.id ?? 1) as TerrainLevel;
     if (level !== this.tileLevel || !this.tileTex) this.switchLevel(gl, data, level);
     if (!this.slots || !this.tileGrid) return;
     const b = this.map.getBounds();

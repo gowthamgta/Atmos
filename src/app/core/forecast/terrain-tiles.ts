@@ -13,14 +13,11 @@ export const TILE_NONE = 255;
 export type TerrainLevel = 0 | 1 | 2;
 
 /**
- * The detail level for a map zoom. Full 90 m tiles only when the screen pixels are about that size (zoomed in: 90 m is
- * visible). Zoomed out, the 270 m copy is used down to zoom 5 (a screen pixel is then about 2.4 km, so 270 m cells still
- * give the ridges their true heights); the 1.08 km copy only further out, where the whole domain is a few hundred pixels.
+ * The detail level for a map zoom. 250 m tiles (`L1`, 450 px/deg) cover zoom 5 and closer;
+ * `L2` (1.08 km) is used only when zoomed far out.
  */
 export function terrainLevelForZoom(zoom: number): TerrainLevel {
-  if (zoom >= 8) return 0;
-  if (zoom >= 5) return 1;
-  return 2;
+  return zoom >= 5 ? 1 : 2;
 }
 
 /**

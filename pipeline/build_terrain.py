@@ -1,10 +1,9 @@
-"""Terrain for the forecast domain, from the Copernicus DEM (GLO-30, 30 m), at 90 m.
+"""Terrain for the South India forecast domain, from the Copernicus DEM (GLO-30 COG Page 3, ~250 m).
 
 The app draws the forecast fields adjusted to the ground (lapse rate, humidity, slopes, coast). The ground is stored as:
 
-  pipeline/data/terrain/L0/<tile>.webp   90 m: every 1 x 1 degree tile is 1200 x 1200 cells (the full resolution)
-  pipeline/data/terrain/L1/<tile>.webp   270 m: the same tiles averaged 3 x 3 (400 x 400)
-  pipeline/data/terrain/L2/<tile>.webp   1.08 km: averaged 12 x 12 (100 x 100)
+  pipeline/data/terrain/L1/<tile>.webp   250 m: every 1 x 1 degree tile is 450 x 450 cells (Copernicus COG Page 3)
+  pipeline/data/terrain/L2/<tile>.webp   1.08 km: area-averaged 100 x 100
   pipeline/data/terrain/smooth.png       the ground smoothed over ~4 km, on the 0.05 degree grid
   pipeline/data/terrain/model-<K>km.png  the ground as a K km model sees it (box mean over K km), on the forecast grid
   pipeline/data/terrain/index.json       domain, tile list (a tile without a file is open sea), grids and value ranges
@@ -12,23 +11,24 @@ The app draws the forecast fields adjusted to the ground (lapse rate, humidity, 
 Each tile covers [lat, lat+1) x [lon, lon+1) and is named by its south-west corner, e.g. N11E078.
 Tile pixels are cell centres: pixel (r, c) of a tile is at lat = lat + 1 - (r + 0.5) / n, lon = lon + (c + 0.5) / n.
 
-Encoding of the tiles and the smooth/model grids (B is data, not a no-data flag):
-  metres = (R * 256 + G) / 65535 * 4000,  land fraction = B / 255
+Encoding of the tiles and the smooth/model grids:
+  metres = (R * 256 + G) / 65535 * 4000,  land fraction = B / 255,  worldcover class = A
 
 The tiles are lossless WebP, so every value is kept exactly. The grids are 16-bit PNG.
 
-Sources: Copernicus DEM GLO-30, downloaded from the public bucket (copernicus-dem-30m, CC BY 4.0; "© DLR and Airbus").
-Tiles are cached in --cache, so re-running does not download them again. A tile the bucket does not have is open sea.
+Sources: Copernicus DEM GLO-30 (~250 m COG Page 3) via HTTP Range requests (copernicus-dem-30m, CC BY 4.0; "© DLR and Airbus"),
+and ESA WorldCover 10 m v200 (© ESA WorldCover project 2021).
 
   python pipeline/build_terrain.py --india --cache C:/Temp/dem
-Needs: numpy, Pillow, tifffile, imagecodecs, scipy
+Needs: numpy, Pillow, tifffile, imagecodecs, scipy, requests
 """
 from __future__ import annotations
-import argparse, json, math, os, sys, time, urllib.error, urllib.request
+import argparse, io, json, math, os, sys, time
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image
+import requests
 import tifffile
 from scipy.ndimage import gaussian_filter, uniform_filter
 
@@ -38,11 +38,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "data", "terrain")          # published to GitHub Pages with the forecast (see nwp.yml)
 BUCKET = "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com"
 MAX_M = 4000.0
-SRC_PER_DEG = 3600                       # Copernicus cells per degree (30 m)
-LEVELS = {0: 1200, 1: 400, 2: 100}       # cells per degree in each level: 90 m, 270 m, 1.08 km
+SRC_PER_DEG = 450                        # Copernicus COG Page 3 cells per degree (~250 m)
+LEVELS = {1: 450, 2: 100}                # cells per degree in each level: 250 m, 1.08 km
 SMOOTH_STEP = 0.05
 SMOOTH_SIGMA_KM = 4.0
 MODEL_KMS = (9, 10, 13, 28)              # native grid of the models the app offers (nearest one is used)
+_SESSION: requests.Session | None = None
+
+
+def _session() -> requests.Session:
+    global _SESSION
+    if _SESSION is None:
+        _SESSION = requests.Session()
+        adapter = requests.adapters.HTTPAdapter(pool_connections=32, pool_maxsize=32)
+        _SESSION.mount("https://", adapter)
+    return _SESSION
 
 
 def tile_name(lat: int, lon: int) -> str:
@@ -55,53 +65,57 @@ def copernicus_name(lat: int, lon: int) -> str:
 
 
 def fetch_source(lat: int, lon: int, cache: str) -> str | None:
-    """Path of the tile's DEM file, downloaded if needed (safe from several threads). None: the bucket has no tile (sea)."""
+    """Path of the cached 250 m Page-3 DEM array (or legacy .tif), downloaded via COG Range if needed. None: open sea (404)."""
     name = copernicus_name(lat, lon)
-    path = os.path.join(cache, name + ".tif")
+    npy_path = os.path.join(cache, name + "_p3.npy")
+    tif_path = os.path.join(cache, name + ".tif")
     absent = os.path.join(cache, name + ".none")
     if os.path.exists(absent):
         return None
-    if not os.path.exists(path):
-        os.makedirs(cache, exist_ok=True)
-        for attempt in range(5):             # the bucket sometimes drops a connection: try again, a little later each time
-            try:
-                print(f"  downloading {name}", flush=True)
-                urllib.request.urlretrieve(f"{BUCKET}/{name}/{name}.tif", path + ".part")
-                break
-            except urllib.error.HTTPError as e:   # a missing tile (404) is sea, not an error
-                if e.code != 404:
-                    raise
+    if os.path.exists(npy_path):
+        return npy_path
+    if os.path.exists(tif_path):
+        return tif_path
+    os.makedirs(cache, exist_ok=True)
+    url = f"{BUCKET}/{name}/{name}.tif"
+    sess = _session()
+    for attempt in range(5):
+        try:
+            r = sess.get(url, headers={"Range": "bytes=0-16383"}, timeout=20)
+            if r.status_code == 404:
                 open(absent, "w").close()
                 return None
-            except (urllib.error.URLError, TimeoutError, ConnectionError):
-                if attempt == 4:
-                    raise
-                time.sleep(15 * (attempt + 1))
-        os.replace(path + ".part", path)
-    return path
+            r.raise_for_status()
+            with tifffile.TiffFile(io.BytesIO(r.content)) as tif:
+                p = tif.pages[min(3, len(tif.pages) - 1)]
+                off, bc = p.dataoffsets[0], p.databytecounts[0]
+                shape = p.shape
+                r2 = sess.get(url, headers={"Range": f"bytes={off}-{off + bc - 1}"}, timeout=30)
+                r2.raise_for_status()
+                arr = p.decode(r2.content, 0)[0][0, :shape[0], :shape[1], 0]
+            arr = np.nan_to_num(arr.astype(np.float32), nan=0.0)
+            tmp_npy = f"{npy_path}.{os.getpid()}.tmp.npy"
+            np.save(tmp_npy, arr)
+            os.replace(tmp_npy, npy_path)
+            return npy_path
+        except Exception:
+            if attempt == 4:
+                raise
+            time.sleep(2 * (attempt + 1))
+    return npy_path
 
 
 def load_source(lat: int, lon: int, cache: str) -> np.ndarray | None:
     path = fetch_source(lat, lon, cache)
     if path is None:
         return None
+    if path.endswith(".npy"):
+        return np.load(path).astype(np.float32)
     return np.nan_to_num(tifffile.imread(path).astype(np.float32), nan=0.0)
 
 
-# The 90 m tiles (the full detail, about 0.9 MB each) cover the whole forecast box (the owner, 6 Nov 2026: "make sure we follow the
-# downscaling"; they were South India only while the box was all of India, for the forecast host's size limit). Elsewhere the terrain is the
-# 270 m tiles (the 1.08 km ones too), and the app uses the 90 m files where they exist.
-FULL_RES_BOX = (C.IFS_LAT_MIN, C.IFS_LAT_MAX, C.IFS_LON_MIN, C.IFS_LON_MAX)   # south, north, west, east of the 90 m tiles
-
-
-def in_full_res_box(lat: int, lon: int) -> bool:
-    """Whether the 1 x 1 degree tile with south-west corner (lat, lon) overlaps the 90 m box."""
-    s, n, w, e = FULL_RES_BOX
-    return lat < n and lat + 1 > s and lon < e and lon + 1 > w
-
-
 def process_tile(lat: int, lon: int, cache: str, out: str) -> tuple[int, int, np.ndarray, np.ndarray] | None:
-    """Writes the tile's 90 m (South India only) and 1.08 km files, and returns its 270 m level for the mosaic (None: open sea)."""
+    """Writes the tile's 250 m (L1) and 1.08 km (L2) lossless WebP files, returning (lat, lon, z1, l1) for the mosaic."""
     src = load_source(lat, lon, cache)
     if src is None:
         return None
@@ -109,7 +123,6 @@ def process_tile(lat: int, lon: int, cache: str, out: str) -> tuple[int, int, np
     del src
     name = tile_name(lat, lon)
 
-    # Optional 10 m ESA WorldCover land cover downscaled to tile levels
     wc_levels = {}
     try:
         import fetch_worldcover as W
@@ -119,17 +132,11 @@ def process_tile(lat: int, lon: int, cache: str, out: str) -> tuple[int, int, np
         print(f"  [terrain] land cover fetch note for {name}: {e}", flush=True)
 
     for lvl, (z, land) in levels.items():
-        if lvl == 1 or (lvl == 0 and not in_full_res_box(lat, lon)):
-            continue
         folder = os.path.join(out, f"L{lvl}")
         os.makedirs(folder, exist_ok=True)
         lc = wc_levels.get(lvl)
-        Image.fromarray(encode_rgba(z, land, lc)).save(os.path.join(folder, name + ".webp"), format="WEBP", lossless=True, method=6)
-    folder = os.path.join(out, "L1")
-    os.makedirs(folder, exist_ok=True)
+        Image.fromarray(encode_rgba(z, land, lc)).save(os.path.join(folder, name + ".webp"), format="WEBP", lossless=True, method=4)
     z1, l1 = levels[1]
-    lc1 = wc_levels.get(1)
-    Image.fromarray(encode_rgba(z1, l1, lc1)).save(os.path.join(folder, name + ".webp"), format="WEBP", lossless=True, method=6)
     print(f"  {name}: land {float(l1.mean()):.2f}, highest {float(z1.max()):.0f} m", flush=True)
     return lat, lon, z1, l1
 
@@ -139,14 +146,23 @@ def block_mean(a: np.ndarray, k: int) -> np.ndarray:
     return a[:h, :w].reshape(h // k, k, w // k, k).mean(axis=(1, 3)).astype(np.float32)
 
 
+def _area_resize(a: np.ndarray, target_n: int) -> np.ndarray:
+    if a.shape[0] == target_n and a.shape[1] == target_n:
+        return a.astype(np.float32)
+    if a.shape[0] % target_n == 0:
+        return block_mean(a, a.shape[0] // target_n)
+    return np.asarray(Image.fromarray(a.astype(np.float32), mode="F").resize((target_n, target_n), Image.Resampling.BILINEAR), dtype=np.float32)
+
+
 def tile_levels(src: np.ndarray) -> dict[int, tuple[np.ndarray, np.ndarray]]:
-    """(elevation metres, land fraction) of one tile at each level. Land is elevation above sea level."""
-    z = np.clip(src, 0.0, MAX_M)
+    """(elevation metres, land fraction) of one tile at L1 (250 m) and L2 (1.08 km)."""
+    z = np.clip(src, 0.0, MAX_M).astype(np.float32)
     land = (src > 0).astype(np.float32)
-    z0, l0 = block_mean(z, SRC_PER_DEG // LEVELS[0]), block_mean(land, SRC_PER_DEG // LEVELS[0])
-    z1, l1 = block_mean(z0, LEVELS[0] // LEVELS[1]), block_mean(l0, LEVELS[0] // LEVELS[1])
-    z2, l2 = block_mean(z1, LEVELS[1] // LEVELS[2]), block_mean(l1, LEVELS[1] // LEVELS[2])
-    return {0: (z0, l0), 1: (z1, l1), 2: (z2, l2)}
+    z1 = _area_resize(z, LEVELS[1])
+    l1 = np.clip(_area_resize(land, LEVELS[1]), 0.0, 1.0)
+    z2 = _area_resize(z1, LEVELS[2])
+    l2 = np.clip(_area_resize(l1, LEVELS[2]), 0.0, 1.0)
+    return {1: (z1, l1), 2: (z2, l2)}
 
 
 def encode_rgba(metres: np.ndarray, land: np.ndarray, lulc: np.ndarray | None = None) -> np.ndarray:
@@ -190,15 +206,12 @@ def build(cache: str, out: str, workers: int) -> None:
     mosaic_z = np.zeros(((top - lats[0]) * LEVELS[1], (lons[-1] + 1 - left) * LEVELS[1]), np.float32)
     mosaic_l = np.zeros_like(mosaic_z)
     present: list[str] = []
-    present_full: list[tuple[int, int]] = []
     with ThreadPoolExecutor(workers) as pool:
         for done in pool.map(lambda t: process_tile(t[0], t[1], cache, out), todo):
             if done is None:
                 continue
             la, lo, z1, l1 = done
             present.append(tile_name(la, lo))
-            if in_full_res_box(la, lo):
-                present_full.append((la, lo))
             r0 = (top - (la + 1)) * LEVELS[1]
             c0 = (lo - left) * LEVELS[1]
             mosaic_z[r0:r0 + LEVELS[1], c0:c0 + LEVELS[1]] = z1
@@ -227,12 +240,13 @@ def build(cache: str, out: str, workers: int) -> None:
         model_grids[str(km)] = f"model-{km}km.png"
 
     index = {
-        "version": 1,
+        "version": 4,
+        "worldcover": True,
         "domain": {"latMax": C.LAT_MAX, "latMin": C.LAT_MIN, "lonMin": C.LON_MIN, "lonMax": C.LON_MAX},
         "tileDeg": 1,
         "levels": [{"id": lvl, "perDeg": n, "dir": f"L{lvl}"} for lvl, n in LEVELS.items()],
-        "tiles": sorted(present),                       # tiles with ground (their 270 m and 1.08 km files)
-        "tilesL0": sorted(tile_name(la, lo) for la, lo in present_full),   # the tiles with a 90 m file (see FULL_RES_BOX)
+        "tiles": sorted(present),                       # tiles with ground (their 250 m and 1.08 km files)
+        "tilesL0": [],
         "min": 0,
         "max": MAX_M,
         "smooth": {"file": "smooth.png", "latMax": float(node_lat_s[0]), "latMin": float(node_lat_s[-1]),
@@ -241,7 +255,7 @@ def build(cache: str, out: str, workers: int) -> None:
         "grid": {"latMax": C.LAT_MAX, "latMin": C.LAT_MIN, "lonMin": C.LON_MIN, "lonMax": C.LON_MAX,
                  "step": C.STEP_DEG, "nx": C.NX, "ny": C.NY},
         "model": model_grids,
-        "source": "Copernicus DEM GLO-30, 30 m averaged to 90 m, 270 m and 1.08 km; © DLR and Airbus",
+        "source": "Copernicus DEM GLO-30 (~250 m Page 3 & 1.08 km) & ESA WorldCover 10 m",
     }
     with open(os.path.join(out, "index.json"), "w", encoding="utf-8") as f:
         json.dump(index, f, indent=1)
