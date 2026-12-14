@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blendTime, buildPointRows, inspectVars, liftWindAt, rowsForLayer, windFromUV } from './point-forecast';
+import { blendTime, buildPointRows, computeMicroclimate, inspectVars, liftWindAt, rowsForLayer, windFromUV } from './point-forecast';
 import {
   LAPSE_RATE_C_PER_M,
   MAX_TERRAIN_DELTA_M,
@@ -218,5 +218,20 @@ describe('rain probability row and map tooltip', () => {
     for (const p of [0, 15, 40, 65, 85, 100]) {
       expect(rowFor(p).text.length).toBeLessThanOrEqual(24);
     }
+  });
+});
+
+describe('computeMicroclimate', () => {
+  it('separates elevation lapse rate shift from 10 m WorldCover canopy effect', () => {
+    const t = ground(200, { fine: 700, model: 500, lulc: 10 }); // Tree canopy +200 m above model grid
+    const atNoon = Date.UTC(2026, 9, 13, 6, 30); // ~12:00 IST in South India (daylight)
+    const mc = computeMicroclimate({ t2m: 30, u10: 0, v10: -1 }, t, { timeMs: atNoon, lat: 11.7, lon: 78.9 });
+    expect(mc.fineElevationM).toBe(700);
+    expect(mc.modelElevationM).toBe(500);
+    expect(mc.elevationTempDeltaC).toBeCloseTo(-1.3, 5);
+    expect(mc.surfaceType).toBe('Tree canopy');
+    expect(mc.surfaceTempDeltaC).toBeLessThan(-1.0);
+    expect(mc.totalTempDeltaC).toBeCloseTo(mc.elevationTempDeltaC + mc.surfaceTempDeltaC, 6);
+    expect(mc.windMultiplier).toBeLessThan(1.0);
   });
 });

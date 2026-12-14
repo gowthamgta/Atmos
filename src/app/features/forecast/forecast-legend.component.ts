@@ -95,7 +95,9 @@ export function shortUnit(unit: string): string {
 
     .pop {
       position: fixed; right: var(--gutter); bottom: calc(var(--bars-h) + 12px); z-index: var(--z-panel); width: min(440px, calc(100vw - 2 * var(--gutter))); max-height: calc(100dvh - var(--bars-h) - 90px); overflow-y: auto;
-      padding: var(--sp-3) var(--sp-4); background: var(--surface-solid); border-radius: var(--radius-l); box-shadow: var(--shadow-2); color: var(--text-primary); animation: sheet-in var(--t-med) both; overscroll-behavior: contain;
+      padding: var(--sp-3) var(--sp-4); background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); border-radius: var(--radius-l); box-shadow: var(--liquid-specular), var(--liquid-shadow);
+      color: var(--text-primary); animation: sheet-in var(--t-med) both; overscroll-behavior: contain;
     }
     .pop-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
     .pop-head strong { font-size: var(--fs-xl); font-weight: var(--fw-strong); }

@@ -209,9 +209,11 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
     :host { display: contents; }
     .scrim { display: none; }
     .panel {
-      position: fixed; z-index: var(--z-panel); top: calc(var(--gutter) + var(--hit) + 8px); right: var(--gutter); width: min(400px, calc(100vw - 2 * var(--gutter)));
+      position: fixed; z-index: var(--z-panel); top: calc(env(safe-area-inset-top, 0px) + var(--gutter) + var(--hit) + 8px); right: var(--gutter); width: min(400px, calc(100vw - 2 * var(--gutter)));
       max-height: calc(100dvh - var(--gutter) - var(--hit) - 8px - var(--stack-h) - 10px); display: flex; flex-direction: column;
-      background: var(--surface-solid); border-radius: var(--radius-l); box-shadow: var(--shadow-2); color: var(--text-primary); animation: sheet-in var(--t-med) both;
+      background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); border-radius: var(--radius-l); box-shadow: var(--liquid-specular), var(--liquid-shadow);
+      color: var(--text-primary); animation: sheet-in var(--t-med) both;
     }
     .head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3); }
     .tabs { flex: 1; }
@@ -228,8 +230,9 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
     .find:focus-within { box-shadow: 0 0 0 2px var(--accent-strong); }
 
     .obs { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); }
-    .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-2) var(--sp-3); min-height: var(--tap); border-radius: var(--radius-m); border: 0; background: var(--surface-3); color: var(--text-secondary); cursor: pointer; text-align: left; transition: background var(--t-fast); }
+    .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-2) var(--sp-3); min-height: var(--tap); border-radius: var(--radius-m); border: 1px solid var(--liquid-border); background: var(--surface-3); box-shadow: var(--liquid-specular); color: var(--text-secondary); cursor: pointer; text-align: left; transition: transform 0.18s var(--spring), background var(--t-fast); }
     .tile:hover:not(.active) { background: var(--surface-4); color: var(--text-primary); }
+    .tile:active:not(:disabled) { transform: scale(0.96); }
     .tile.active { background: var(--accent); color: var(--on-accent); }
     .tile.active:hover { background: var(--accent-strong); color: var(--on-accent); }
     .tile-name { font-weight: var(--fw-strong); font-size: var(--fs-m); color: var(--text-primary); }
@@ -238,8 +241,9 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
     .tile.active .tile-sub { color: inherit; opacity: 0.8; }
 
     .list { display: flex; flex-direction: column; }
-    .layer { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--radius-m); background: transparent; color: var(--text-primary); font-size: var(--fs-l); cursor: pointer; text-align: left; transition: background var(--t-fast); }
+    .layer { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--radius-m); background: transparent; color: var(--text-primary); font-size: var(--fs-l); cursor: pointer; text-align: left; transition: transform 0.16s var(--spring), background var(--t-fast); }
     .layer:hover:not(:disabled):not(.active) { background: var(--surface-3); }
+    .layer:active:not(:disabled) { transform: scale(0.98); }
     .layer.active, .layer.active:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); font-weight: var(--fw-strong); }
     .layer:disabled { opacity: 0.4; cursor: not-allowed; }
     .layer.ground-only:not(.active) { opacity: 0.65; }

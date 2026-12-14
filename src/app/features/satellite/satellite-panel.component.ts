@@ -148,11 +148,13 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
     .heading strong { display: block; font-size: 14px; white-space: nowrap; }
     .sub { color: var(--text-muted); font-size: 11px; }
     .playback { display: flex; align-items: center; gap: 4px; flex: none; }
-    .btn-step { width: 26px; height: 32px; border-radius: 8px; border: 1px solid var(--glass-border); background: var(--surface-3); color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: background 0.15s, color 0.15s; }
+    .btn-step { width: 28px; height: 32px; border-radius: 16px; border: 1px solid var(--liquid-border); background: var(--surface-3); box-shadow: var(--liquid-specular); color: var(--text-secondary); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: transform 0.18s var(--spring), background 0.15s, color 0.15s; }
     .btn-step:hover:not(:disabled) { background: var(--surface-4); color: var(--text-primary); }
+    .btn-step:active:not(:disabled) { transform: scale(0.92); }
     .btn-step:disabled { opacity: 0.35; cursor: default; }
-    .play { width: 34px; height: 32px; border-radius: 8px; border: 1px solid var(--glass-border); background: var(--surface-3); color: var(--text-primary); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+    .play { width: 34px; height: 32px; border-radius: 16px; border: 1px solid var(--liquid-border); background: var(--surface-3); box-shadow: var(--liquid-specular); color: var(--text-primary); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; transition: transform 0.18s var(--spring), background 0.15s; }
     .play:hover:not(:disabled) { background: var(--surface-4); }
+    .play:active:not(:disabled) { transform: scale(0.92); }
     .play:disabled { opacity: 0.4; cursor: default; }
     button:focus-visible, input:focus-visible { outline: 2px solid var(--neon-cyan); outline-offset: 2px; }
     .channel { display: flex; gap: 2px; margin-top: 10px; padding: 2px; border-radius: 9px; background: var(--surface-3); }

@@ -53,7 +53,7 @@ const SLIDER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
             </span>
           </span>
           <app-icon class="chev" name="chevron" [size]="16" />
-          <span class="thumb"><app-icon name="plane" [size]="20" /></span>
+          <span class="thumb"><app-icon name="altitude" [size]="18" /></span>
         </button>
 
         @if (isOpen()) {
@@ -78,7 +78,7 @@ const SLIDER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
           #trigger type="button" class="trigger" [attr.aria-expanded]="isOpen()" [attr.aria-controls]="isOpen() ? listId : null"
           [attr.aria-label]="ariaLabel()" [title]="hint()" (click)="toggle()"
         >
-          <span class="thumb"><app-icon name="plane" [size]="20" /></span>
+          <span class="thumb"><app-icon name="altitude" [size]="18" /></span>
         </button>
 
         <div class="pill" (click)="onPillClick()">
@@ -102,19 +102,25 @@ const SLIDER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
   `,
   styles: [`
     :host { display: block; position: relative; }
+    :host(.open) { z-index: var(--z-card); }
     .control { position: relative; }
 
     /* the button: a round airplane button with the pill tucked behind its left side, as on the layer rail */
     .trigger { position: relative; display: block; width: var(--hit); height: var(--hit); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-primary); cursor: pointer; }
     .thumb {
       position: relative; z-index: 1; display: grid; place-items: center; width: var(--hit); height: var(--hit); border-radius: 50%;
-      background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow-1); transition: background var(--t-fast), color var(--t-fast);
+      background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); color: var(--text-primary);
+      box-shadow: var(--liquid-specular), var(--liquid-shadow); transition: transform 0.2s var(--spring), background var(--t-fast), color var(--t-fast);
     }
     .pill {
       position: absolute; top: 50%; right: calc(var(--hit) / 2); transform: translate(8px, -50%); display: flex; align-items: center; gap: var(--sp-2);
-      height: calc(var(--hit) - 2px); padding: 0 calc(var(--hit) / 2 + 6px) 0 var(--sp-3); border-radius: calc(var(--hit) / 2); background: var(--surface-1); box-shadow: var(--shadow-1);
-      white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity var(--t-fast), transform var(--t-fast);
+      height: calc(var(--hit) - 2px); padding: 0 calc(var(--hit) / 2 + 6px) 0 var(--sp-3); border-radius: calc(var(--hit) / 2);
+      background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); box-shadow: var(--liquid-specular), var(--liquid-shadow);
+      white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity var(--t-fast), transform 0.2s var(--spring);
     }
+    .trigger:active .thumb { transform: scale(0.92); }
     .readout { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; line-height: 1.15; }
     .p-name { font-size: var(--fs-m); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; }
     .p-sub { font-size: var(--fs-xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; }

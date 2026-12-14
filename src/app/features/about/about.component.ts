@@ -61,7 +61,9 @@ const CREDITS: readonly Credit[] = [
     .card {
       position: fixed; z-index: 1101; top: 64px; right: var(--gutter); width: min(400px, calc(100vw - 24px));
       max-height: calc(100dvh - 64px - var(--stack-h) - 10px); display: flex; flex-direction: column; color: var(--text-primary);
-      background: var(--surface-solid); border: 1px solid var(--line); border-radius: var(--radius-l); box-shadow: var(--shadow-2); animation: sheet-in var(--t-med) both;
+      background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); border-radius: var(--radius-l); box-shadow: var(--liquid-specular), var(--liquid-shadow);
+      animation: sheet-in var(--t-med) both;
     }
     header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 6px 16px; }
     header strong { font-size: 15px; }

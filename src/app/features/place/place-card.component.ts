@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, computed, inject, signal } from '@angular/core';
 import { ForecastCatalogService } from '../../core/forecast/forecast-catalog.service';
 import { ForecastInspectorService } from '../../core/forecast/forecast-inspector.service';
+import { FORECAST_MODELS, modelColor } from '../../core/forecast/forecast-models';
 import { ForecastStateService } from '../../core/forecast/forecast-state.service';
 import { rowsForLayer } from '../../core/forecast/point-forecast';
 import { HOME } from '../../core/geo/home';
@@ -9,15 +10,18 @@ import { OutlookService } from '../../core/forecast/outlook.service';
 import { currentIcon, temperatureBar } from '../../core/forecast/outlook';
 import { runLines } from '../../core/forecast/model-runs';
 import { ModelRunsService } from '../../core/forecast/model-runs.service';
+import { compareAt } from '../../core/meteogram/compare';
 import { MeteogramService } from '../../core/meteogram/meteogram.service';
+import { PointSeriesService } from '../../core/meteogram/point-series.service';
 import { MapHostService } from '../../core/ui/map-host.service';
 import { PanelService } from '../../core/ui/panel.service';
 import { UnitsService } from '../../core/units/units.service';
-import { formatRain, formatTemp } from '../../core/units/units';
+import { formatRain, formatTemp, TEMP_LABEL, tempFromC } from '../../core/units/units';
 import { IconComponent } from '../../shared/icon.component';
 
 const IST = 'Asia/Kolkata';
 const SEARCH_DELAY_MS = 250;
+const CONSENSUS_MODEL_IDS = FORECAST_MODELS.filter(m => m.id !== 'blend').map(m => m.id);
 
 /** The first number in a text such as "27.2 °C" (null when there is none). */
 export function firstNumber(text: string | undefined): number | null {
@@ -25,12 +29,18 @@ export function firstNumber(text: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** Formats a temperature difference in the user's chosen unit (°C or °F). */
+export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
+  const v = unit === 'F' ? deltaC * 1.8 : deltaC;
+  const rounded = Math.round(v * 10) / 10;
+  if (Math.abs(rounded) < 0.05) return `0.0${TEMP_LABEL[unit]}`;
+  return `${rounded > 0 ? '+' : '−'}${Math.abs(rounded).toFixed(1)}${TEMP_LABEL[unit]}`;
+}
+
 /**
- * The card at the top left, after windy.com: a search box (the name of the place is in it), and under it the place's weather at the time on the
- * bar: the temperature in big figures with a picture of the sky, wind and humidity, and the next days as a strip. "Meteogram" opens the hourly
- * chart; "All values" opens the full list of values at that place, which are
- * only read from the forecast when it is opened. The last line says which run of which model the numbers are from. Click anywhere on the map to
- * choose another place.
+ * Search bar + lightweight liquid place weather card:
+ * - On phones (<= 700 px) starts in a slim one-row live peek pill so over 75% of the map stays open, tapping expands full details.
+ * - Includes real 250 m Terrain & WorldCover Microclimate Physics breakdown + 5-Model Consensus Trust Meter.
  */
 @Component({
   selector: 'app-place-card',
@@ -39,110 +49,206 @@ export function firstNumber(text: string | undefined): number | null {
   template: `
     <div class="wrap" [class.tight]="meteogram.visible()">
       <div class="searchbox">
-      <div class="search" [class.open]="showResults()">
-        <app-icon name="search" [size]="18" />
-        <input
-          #box type="search" class="input" placeholder="Search a place" autocomplete="off" spellcheck="false"
-          aria-label="Search for a place" role="combobox" aria-autocomplete="list" [attr.aria-expanded]="showResults()" aria-controls="place-results"
-          [value]="shownName()" (focus)="onFocus(box)" (input)="onInput($event)" (blur)="onBlur()" (keydown)="onKey($event)"
-        />
-        <button type="button" class="home" (click)="goHome()" aria-label="Go to the home place, Kallakurichi" title="Home place: Kallakurichi"><app-icon name="locate" [size]="18" /></button>
-      </div>
+        <div class="search" [class.open]="showResults()">
+          <app-icon name="search" [size]="17" />
+          <input
+            #box type="search" class="input" placeholder="Search a place" autocomplete="off" spellcheck="false"
+            aria-label="Search for a place" role="combobox" aria-autocomplete="list" [attr.aria-expanded]="showResults()" aria-controls="place-results"
+            [value]="shownName()" (focus)="onFocus(box)" (input)="onInput($event)" (blur)="onBlur()" (keydown)="onKey($event)"
+          />
+          <button type="button" class="home" (click)="goHome()" aria-label="Go to the home place, Kallakurichi" title="Home place: Kallakurichi">
+            <app-icon name="locate" [size]="17" />
+          </button>
+        </div>
 
-      @if (showResults()) {
-        <ul id="place-results" class="results" role="listbox" aria-label="Places">
-          @for (p of suggestions(); track p.lat + ',' + p.lon; let i = $index) {
-            <li role="option" [attr.aria-selected]="i === active()" [class.active]="i === active()" (mousedown)="$event.preventDefault(); choose(p)">
-              <strong>{{ p.name }}</strong>@if (p.region) { <span>{{ p.region }}</span> }
-            </li>
-          } @empty {
-            <li class="empty">No place found</li>
-          }
-        </ul>
-      }
+        @if (showResults()) {
+          <ul id="place-results" class="results" role="listbox" aria-label="Places">
+            @for (p of suggestions(); track p.lat + ',' + p.lon; let i = $index) {
+              <li role="option" [attr.aria-selected]="i === active()" [class.active]="i === active()" (mousedown)="$event.preventDefault(); choose(p)">
+                <strong>{{ p.name }}</strong>@if (p.region) { <span>{{ p.region }}</span> }
+              </li>
+            } @empty {
+              <li class="empty">No place found</li>
+            }
+          </ul>
+        }
       </div>
 
       @if (inspector.selected(); as sel) {
-        <section class="card" aria-label="Weather at the chosen place">
+        <section class="card" [class.collapsed]="collapsed()" aria-label="Weather at the chosen place">
           @if (inspector.point(); as p) {
-            <header>
-              <div class="where"><strong>{{ title() }}</strong>@if (subtitle()) { <span class="sub">{{ subtitle() }}</span> }</div>
-              <button type="button" class="x" (click)="inspector.close()" aria-label="Close the place card" title="Close (Esc)"><app-icon name="close" [size]="16" /></button>
+            <header class="card-head">
+              <button
+                type="button" class="where-btn" (click)="collapsed.set(!collapsed())"
+                [attr.aria-expanded]="!collapsed()" [title]="collapsed() ? 'Expand forecast & local physics' : 'Compact view'"
+              >
+                <span class="where">
+                  <strong>{{ title() }}</strong>
+                  @if (collapsed()) {
+                    <span class="peek-line">
+                      <span class="peek-temp">{{ bigTemp() }}</span>
+                      <app-icon class="peek-sky" [name]="sky()" [size]="16" />
+                      @if (wind(); as w) { <span class="peek-sep">·</span><span class="peek-fact">{{ w }}</span> }
+                    </span>
+                  } @else if (subtitle()) {
+                    <span class="sub">{{ subtitle() }}</span>
+                  }
+                </span>
+              </button>
+              <div class="head-actions">
+                @if (collapsed()) {
+                  <button type="button" class="mini-btn" (click)="meteogram.toggle()" [attr.aria-pressed]="meteogram.visible()" aria-label="Meteogram" title="Open meteogram">
+                    <app-icon name="chart" [size]="15" />
+                  </button>
+                }
+                <button
+                  type="button" class="mini-btn" (click)="collapsed.set(!collapsed())"
+                  [attr.aria-label]="collapsed() ? 'Expand weather card' : 'Minimize weather card'" [title]="collapsed() ? 'Expand' : 'Minimize'"
+                >
+                  <app-icon name="chevron" [size]="15" [style.transform]="collapsed() ? '' : 'rotate(180deg)'" />
+                </button>
+                <button type="button" class="mini-btn" (click)="inspector.close()" aria-label="Close the place card" title="Close (Esc)">
+                  <app-icon name="close" [size]="15" />
+                </button>
+              </div>
             </header>
 
-            <div class="now">
-              <span class="temp" [title]="'Temperature at ' + timeLabel()">{{ bigTemp() }}</span>
-              <app-icon class="sky" [name]="sky()" [size]="34" />
-              <div class="facts">
-                @if (feels(); as f) { <span>Feels like {{ f }}</span> }
-                @if (wind(); as w) { <span>{{ w }}</span> }
-                @if (humidity(); as h) { <span>Humidity {{ h }}</span> }
+            @if (!collapsed()) {
+              <div class="now">
+                <span class="temp" [title]="'Temperature at ' + timeLabel()">{{ bigTemp() }}</span>
+                <app-icon class="sky" [name]="sky()" [size]="32" />
+                <div class="facts">
+                  @if (feels(); as f) { <span>Feels {{ f }}</span> }
+                  @if (wind(); as w) { <span>{{ w }}</span> }
+                  @if (humidity(); as h) { <span>Humidity {{ h }}</span> }
+                </div>
               </div>
-            </div>
-            @if (activeLayerReadout(); as lr) {
-              <div class="layer-readout-box" [class.stale]="inspector.stale()">
-                <div class="layer-readout"><span>{{ lr.label }}</span><strong [title]="inspector.stale() ? 'Working out the new value' : ''">{{ inspector.stale() ? '…' : lr.text }}</strong></div>
-                @if (lr.meaning && !inspector.stale()) {
-                  <div class="layer-meaning"><span class="meaning-tag">What it means:</span> <span class="meaning-val">{{ lr.meaning }}</span></div>
-                }
+
+              @if (activeLayerReadout(); as lr) {
+                <div class="layer-readout-box" [class.stale]="inspector.stale()">
+                  <div class="layer-readout">
+                    <span>{{ lr.label }}</span>
+                    <strong [title]="inspector.stale() ? 'Working out the new value' : ''">{{ inspector.stale() ? '…' : lr.text }}</strong>
+                  </div>
+                  @if (lr.meaning && !inspector.stale()) {
+                    <div class="layer-meaning"><span class="meaning-val">{{ lr.meaning }}</span></div>
+                  }
+                </div>
+              }
+
+              <div class="when">
+                {{ timeLabel() }} · {{ sel.lat >= 0 ? sel.lat.toFixed(2) + '°N' : (-sel.lat).toFixed(2) + '°S' }}, {{ sel.lon >= 0 ? sel.lon.toFixed(2) + '°E' : (-sel.lon).toFixed(2) + '°W' }}@if (p.elevationM !== null) { · {{ p.elevationM.toFixed(0) }} m }@if (p.surfaceType) { · {{ p.surfaceType }} }
               </div>
-            }
-            <div class="when">{{ timeLabel() }} · {{ sel.lat >= 0 ? sel.lat.toFixed(2) + '°N' : (-sel.lat).toFixed(2) + '°S' }}, {{ sel.lon >= 0 ? sel.lon.toFixed(2) + '°E' : (-sel.lon).toFixed(2) + '°W' }}@if (p.elevationM !== null) { · {{ p.elevationM.toFixed(0) }} m }@if (p.surfaceType) { · {{ p.surfaceType }} }</div>
 
-            @if (outlook.days().length) {
-              <ul class="days" aria-label="Next days">
-                @for (d of outlook.days(); track d.startMs) {
-                  <li class="day">
-                    <span class="wd">{{ d.weekday }}</span>
-                    <app-icon [name]="d.icon" [size]="24" />
-                    <span class="range"><strong>{{ temp(d.tmax) }}</strong><span class="slash">/</span>{{ temp(d.tmin) }}</span>
-                    <span class="bar" [style.background]="bar(d.tmin, d.tmax)"></span>
-                    <span class="rain" [class.dry]="!(d.rainMm !== null && d.rainMm >= 1)">{{ d.rainMm !== null && d.rainMm >= 1 ? rain(d.rainMm) : '·' }}</span>
-                  </li>
-                }
-              </ul>
-            } @else if (outlook.busy()) {
-              <div class="note">Loading the next days…</div>
-            }
+              <!-- Unique intelligence strip: 250 m Hyperlocal Physics + 5-Model Trust -->
+              @if (physicsBrief() || trustBrief()) {
+                <div class="insights">
+                  @if (physicsBrief(); as ph) {
+                    <button type="button" class="insight-pill" [class.on]="physicsOpen()" (click)="physicsOpen.set(!physicsOpen())" [attr.aria-expanded]="physicsOpen()" title="See how 250 m elevation & 10 m land cover shift the model forecast here">
+                      <app-icon name="mountain" [size]="14" />
+                      <span class="i-txt">250 m Local: <strong>{{ ph.headline }}</strong></span>
+                      <app-icon class="i-chev" name="chevron" [size]="12" [style.transform]="physicsOpen() ? 'rotate(180deg)' : ''" />
+                    </button>
+                  }
+                  @if (trustBrief(); as tr) {
+                    <button type="button" class="insight-pill" (click)="openModelCompare()" title="Live agreement across ECMWF, UKMO, GFS, AIFS & ICON. Click to compare models.">
+                      <span class="status-dot" [class.ok]="tr.tier === 'ok'" [class.warn]="tr.tier === 'warn'" [class.bad]="tr.tier === 'bad'"></span>
+                      <span class="i-txt">{{ tr.headline }}</span>
+                      <span class="i-dots" aria-hidden="true">
+                        @for (c of tr.colors; track c) { <span class="m-tiny" [style.background]="c"></span> }
+                      </span>
+                    </button>
+                  }
+                </div>
 
-            <div class="actions">
-              <button type="button" class="act" (click)="meteogram.toggle()" [attr.aria-pressed]="meteogram.visible()" title="Hourly chart of temperature, rain, wind and gusts, and the models side by side (M)">
-                <app-icon name="chart" [size]="16" />Meteogram
-              </button>
-              <button type="button" class="act" (click)="toggleValues()" [attr.aria-expanded]="expanded()" title="Every value at this place">
-                All values <app-icon name="chevron" [size]="14" [style.transform]="expanded() ? 'rotate(180deg)' : ''" />
-              </button>
-            </div>
-
-            @if (expanded()) {
-              @if (p.detailed) {
-                <dl class="values" [class.stale]="inspector.stale()">
-                  @for (row of p.rows; track row.id) {
-                    @if (row.heading) {
-                      <div class="heading">{{ row.label }}</div>
-                    } @else {
-                      <div class="row" [class.on]="row.id === layerRow()">
-                        <dt>{{ row.label }}</dt>
-                        <dd>{{ row.text }}@if (row.terrainAdjusted) { <span class="adj" title="Adjusted to 1 km global terrain">▲</span> }</dd>
+                @if (physicsOpen() && physicsBrief(); as ph) {
+                  <div class="physics-drawer">
+                    <div class="ph-row">
+                      <span>Model cell → 250 m ground</span>
+                      <strong>{{ ph.elevTransition }}</strong>
+                    </div>
+                    <div class="ph-row">
+                      <span>Elevation lapse shift</span>
+                      <strong>{{ ph.elevDelta }}</strong>
+                    </div>
+                    <div class="ph-row">
+                      <span>{{ ph.surfaceName }} microclimate</span>
+                      <strong>{{ ph.surfaceDelta }}</strong>
+                    </div>
+                    @if (ph.windFactor) {
+                      <div class="ph-row">
+                        <span>Terrain &amp; canopy wind factor</span>
+                        <strong>{{ ph.windFactor }}</strong>
                       </div>
                     }
-                  }
-                </dl>
-              } @else {
-                <div class="note busy" role="status"><span class="spinner" aria-hidden="true"></span>Reading every value… {{ inspector.progress().done }} of {{ inspector.progress().total }}</div>
+                    @if (ph.tempCompare) {
+                      <div class="ph-row accent">
+                        <span>Grid temp → Hyperlocal</span>
+                        <strong>{{ ph.tempCompare }}</strong>
+                      </div>
+                    }
+                  </div>
+                }
               }
-              @if (adjusted()) { <p class="footer">▲ adjusted to 1 km global terrain.</p> }
-            }
 
-            <button type="button" class="runline" (click)="panels.toggle('models')" [attr.aria-expanded]="panels.open() === 'models'" aria-haspopup="dialog" [title]="runTitle()">
-              <span class="status-dot" [class.ok]="runTone() === 'ok'" [class.warn]="runTone() === 'warn'" [class.bad]="runTone() === 'bad'"></span>
-              <span class="run-text">{{ modelBadgeText() }} · {{ runText() }}</span>
-              <span class="run-badge">{{ inspector.point()?.modelId === 'global' ? (globalIsDay1() ? 'Kralveth 9km' : 'Kralveth AI') : runBadge() }}</span>
-            </button>
+              @if (outlook.days().length) {
+                <ul class="days" aria-label="Next days">
+                  @for (d of outlook.days(); track d.startMs) {
+                    <li class="day">
+                      <span class="wd">{{ d.weekday }}</span>
+                      <app-icon [name]="d.icon" [size]="22" />
+                      <span class="range"><strong>{{ temp(d.tmax) }}</strong><span class="slash">/</span>{{ temp(d.tmin) }}</span>
+                      <span class="bar" [style.background]="bar(d.tmin, d.tmax)"></span>
+                      <span class="rain" [class.dry]="!(d.rainMm !== null && d.rainMm >= 1)">{{ d.rainMm !== null && d.rainMm >= 1 ? rain(d.rainMm) : '·' }}</span>
+                    </li>
+                  }
+                </ul>
+              } @else if (outlook.busy()) {
+                <div class="note">Loading outlook…</div>
+              }
+
+              <div class="actions">
+                <button type="button" class="act" (click)="meteogram.toggle()" [attr.aria-pressed]="meteogram.visible()" title="Hourly chart of temperature, rain, wind and gusts, and the models side by side (M)">
+                  <app-icon name="chart" [size]="15" />Meteogram
+                </button>
+                <button type="button" class="act" (click)="toggleValues()" [attr.aria-expanded]="expanded()" title="Every value at this place">
+                  All values <app-icon name="chevron" [size]="14" [style.transform]="expanded() ? 'rotate(180deg)' : ''" />
+                </button>
+              </div>
+
+              @if (expanded()) {
+                @if (p.detailed) {
+                  <dl class="values" [class.stale]="inspector.stale()">
+                    @for (row of p.rows; track row.id) {
+                      @if (row.heading) {
+                        <div class="heading">{{ row.label }}</div>
+                      } @else {
+                        <div class="row" [class.on]="row.id === layerRow()">
+                          <dt>{{ row.label }}</dt>
+                          <dd>{{ row.text }}@if (row.terrainAdjusted) { <span class="adj" title="Adjusted to 250 m terrain & 10 m land cover">250m</span> }</dd>
+                        </div>
+                      }
+                    }
+                  </dl>
+                } @else {
+                  <div class="note busy" role="status"><span class="spinner" aria-hidden="true"></span>Reading every value… {{ inspector.progress().done }} of {{ inspector.progress().total }}</div>
+                }
+                @if (adjusted()) { <p class="footer">250m: adjusted to 250 m terrain &amp; 10 m WorldCover microclimate.</p> }
+              }
+
+              <button type="button" class="runline" (click)="panels.toggle('models')" [attr.aria-expanded]="panels.open() === 'models'" aria-haspopup="dialog" [title]="runTitle()">
+                <span class="status-dot" [class.ok]="runTone() === 'ok'" [class.warn]="runTone() === 'warn'" [class.bad]="runTone() === 'bad'"></span>
+                <span class="run-text">{{ modelBadgeText() }} · {{ runText() }}</span>
+                <span class="run-badge">{{ inspector.point()?.modelId === 'global' ? (globalIsDay1() ? 'Kralveth 9km' : 'Kralveth AI') : runBadge() }}</span>
+              </button>
+            }
           } @else if (inspector.busy()) {
             <div class="note busy"><span class="spinner" aria-hidden="true"></span>Loading…</div>
           } @else {
-            <header><div class="where"><strong>Outside the forecast area</strong></div><button type="button" class="x" (click)="inspector.close()" aria-label="Close"><app-icon name="close" [size]="16" /></button></header>
+            <header class="card-head">
+              <div class="where"><strong>Outside the forecast area</strong></div>
+              <button type="button" class="mini-btn" (click)="inspector.close()" aria-label="Close"><app-icon name="close" [size]="15" /></button>
+            </header>
           }
         </section>
       }
@@ -150,45 +256,133 @@ export function firstNumber(text: string | undefined): number | null {
   `,
   styles: [`
     :host { display: contents; }
-    .wrap { position: fixed; top: var(--gutter); left: var(--gutter); z-index: var(--z-card); width: min(410px, calc(100vw - 2 * var(--gutter))); display: flex; flex-direction: column; gap: var(--sp-2); max-height: calc(100dvh - var(--left-stack-h) - 56px); pointer-events: none; }   /* leaves room for the time tooltip that rises out of the bar; pointer-events: none lets taps reach the right-hand menu button on mobile */
+    .wrap {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + var(--gutter));
+      left: var(--gutter);
+      z-index: var(--z-card);
+      width: min(368px, calc(100vw - 2 * var(--gutter)));
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      max-height: calc(100dvh - var(--left-stack-h) - 56px);
+      pointer-events: none;
+    }
 
     .searchbox { position: relative; flex: none; pointer-events: auto; }
-    .search { display: flex; align-items: center; gap: var(--sp-2); height: 46px; padding: 0 6px 0 14px; border-radius: 23px; background: var(--surface-1); box-shadow: var(--shadow-2); color: var(--text-secondary); flex: none; }
-    .search.open { border-radius: 23px 23px 0 0; }
-    .input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: var(--fs-2xl); font-weight: var(--fw-normal); text-overflow: ellipsis; }
+    .search {
+      display: flex; align-items: center; gap: var(--sp-2); height: var(--hit); padding: 0 4px 0 13px;
+      border-radius: calc(var(--hit) / 2);
+      background: var(--liquid-bg);
+      backdrop-filter: var(--liquid-blur);
+      -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border);
+      box-shadow: var(--liquid-specular), var(--liquid-shadow);
+      color: var(--text-secondary);
+      flex: none;
+      transition: border-color var(--t-fast), box-shadow var(--t-fast);
+    }
+    .search.open { border-radius: 18px 18px 0 0; }
+    .input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: var(--fs-xl); font-weight: var(--fw-normal); text-overflow: ellipsis; }
     .input::placeholder { color: var(--text-muted); }
-    .search:focus-within { box-shadow: 0 0 0 2px var(--accent-strong), var(--shadow-2); }
-    .home { display: grid; place-items: center; width: var(--hit); height: var(--hit); border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); cursor: pointer; flex: none; }
+    .search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-soft), var(--liquid-specular), var(--liquid-shadow); }
+    .home {
+      display: grid; place-items: center; width: calc(var(--hit) - 6px); height: calc(var(--hit) - 6px);
+      border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); cursor: pointer;
+      flex: none; transition: transform 0.18s var(--spring), background var(--t-fast), color var(--t-fast);
+    }
     .home:hover { background: var(--surface-3); color: var(--text-primary); }
+    .home:active { transform: scale(0.9); }
 
-    .results { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; list-style: none; margin: 0; padding: var(--sp-1) 0 6px; border-radius: 0 0 14px 14px; background: var(--surface-solid); box-shadow: var(--shadow-2); max-height: 55dvh; overflow-y: auto; }
+    .results {
+      position: absolute; top: 100%; left: 0; right: 0; z-index: 5; list-style: none; margin: 0; padding: var(--sp-1) 0 6px;
+      border-radius: 0 0 16px 16px; background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); border-top: 0; box-shadow: var(--liquid-shadow); max-height: 55dvh; overflow-y: auto;
+    }
     .results li { display: flex; flex-direction: column; gap: 0; padding: 8px var(--sp-4); min-height: var(--hit); justify-content: center; cursor: pointer; }
     .results li strong { font-size: var(--fs-l); font-weight: var(--fw-strong); }
     .results li span { font-size: var(--fs-s); color: var(--text-muted); }
     .results li:hover, .results li.active { background: var(--surface-3); }
     .results li.empty { color: var(--text-muted); cursor: default; font-size: var(--fs-m); }
 
-    .card { padding: var(--sp-3) 14px var(--sp-1); border-radius: 14px; background: var(--surface-1); box-shadow: var(--shadow-2); overflow-y: auto; min-height: 0; animation: sheet-in var(--t-med) both; pointer-events: auto; }
-    header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-2); }
-    .where strong { display: block; font-size: var(--fs-xl); font-weight: var(--fw-strong); line-height: var(--lh-tight); }
-    .sub { font-size: var(--fs-s); color: var(--text-secondary); }
-    .x { flex: none; display: grid; place-items: center; width: var(--hit); height: var(--hit); margin: -8px -10px 0 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); cursor: pointer; }
-    .x:hover { background: var(--surface-3); color: var(--text-primary); }
+    .card {
+      padding: 10px 13px 6px;
+      border-radius: 18px;
+      background: var(--liquid-bg);
+      backdrop-filter: var(--liquid-blur);
+      -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border);
+      box-shadow: var(--liquid-specular), var(--liquid-shadow);
+      overflow-y: auto;
+      min-height: 0;
+      animation: sheet-in var(--t-med) both;
+      pointer-events: auto;
+    }
+    .card.collapsed {
+      padding: 5px 7px 5px 12px;
+      border-radius: 24px;
+      overflow: hidden;
+    }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-1); }
+    .where-btn { flex: 1; min-width: 0; border: 0; padding: 2px 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+    .where { display: flex; flex-direction: column; min-width: 0; }
+    .where strong { display: block; font-size: var(--fs-l); font-weight: var(--fw-strong); line-height: var(--lh-tight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub { font-size: var(--fs-xs); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .peek-line { display: flex; align-items: center; gap: 5px; font-size: var(--fs-s); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    .peek-temp { font-weight: var(--fw-strong); color: var(--text-primary); }
+    .peek-sky { color: var(--accent-strong); }
+    .peek-sep { color: var(--text-muted); }
+    .peek-fact { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+    .head-actions { display: flex; align-items: center; gap: 3px; flex: none; }
+    .mini-btn {
+      display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%;
+      background: transparent; color: var(--text-secondary); cursor: pointer;
+      transition: transform 0.18s var(--spring), background var(--t-fast), color var(--t-fast);
+    }
+    .mini-btn:hover { background: var(--surface-3); color: var(--text-primary); }
+    .mini-btn:active { transform: scale(0.9); }
+    .mini-btn[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+    .mini-btn app-icon { transition: transform var(--t-fast); }
 
     .now { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
-    .temp { font-size: 52px; font-weight: 300; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .temp { font-size: 44px; font-weight: 300; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
     .sky { color: var(--accent-strong); }
-    .facts { display: flex; flex-direction: column; gap: 1px; margin-left: var(--sp-1); font-size: var(--fs-m); color: var(--text-secondary); min-width: 0; }
+    .facts { display: flex; flex-direction: column; gap: 1px; margin-left: var(--sp-1); font-size: var(--fs-s); color: var(--text-secondary); min-width: 0; }
     .facts span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    /* rain on the radar: when it reaches the place or stops there */
+
     .layer-readout-box { margin: 4px 0 2px; display: flex; flex-direction: column; gap: 2px; }
     .layer-readout { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 4px 10px; border-radius: var(--radius-s); background: var(--accent-soft); font-size: var(--fs-s); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
     .layer-readout strong { color: var(--text-primary); font-weight: var(--fw-strong); }
     .layer-meaning { display: flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: var(--radius-s); background: var(--surface-3); font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-secondary); }
-    .layer-meaning .meaning-tag { color: var(--accent); font-weight: var(--fw-medium); }
     .layer-meaning .meaning-val { color: var(--text-primary); }
-    .when { margin: 2px 0 var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); }
-    .days-source { margin-top: 2px; font-size: var(--fs-xs); color: var(--text-muted); }
+    .when { margin: 4px 0 6px; font-size: var(--fs-xs); color: var(--text-muted); }
+
+    /* Hyperlocal Physics + Model Trust insights strip */
+    .insights { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 6px; }
+    .insight-pill {
+      display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 3px 10px;
+      border-radius: 14px; border: 1px solid var(--liquid-border); background: var(--surface-3); box-shadow: var(--liquid-specular);
+      color: var(--text-primary); font-size: var(--fs-xs); font-weight: var(--fw-medium); cursor: pointer; text-align: left;
+      transition: transform 0.18s var(--spring), background var(--t-fast), border-color var(--t-fast);
+    }
+    .insight-pill:hover { background: var(--surface-4); transform: translateY(-1px); }
+    .insight-pill:active { transform: scale(0.95); }
+    .insight-pill.on { border-color: var(--accent-line); background: var(--accent-soft); }
+    .i-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+    .i-chev { color: var(--text-muted); transition: transform var(--t-fast); }
+    .i-dots { display: inline-flex; align-items: center; gap: 2px; margin-left: 2px; }
+    .m-tiny { width: 6px; height: 6px; border-radius: 50%; }
+
+    .physics-drawer {
+      display: flex; flex-direction: column; gap: 3px; margin: 0 0 7px; padding: 8px 10px;
+      border-radius: 12px; background: var(--surface-3); border: 1px solid var(--line);
+      font-size: var(--fs-xs); color: var(--text-secondary); animation: sheet-in var(--t-fast) both;
+    }
+    .ph-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
+    .ph-row strong { color: var(--text-primary); font-weight: var(--fw-strong); white-space: nowrap; }
+    .ph-row.accent { padding-top: 3px; margin-top: 2px; border-top: 1px solid var(--line); }
+    .ph-row.accent strong { color: var(--accent-strong); }
 
     .days { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); margin: 0; padding: 6px 0 var(--sp-1); border-top: 1px solid var(--line); }
     .day { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 0 2px; font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
@@ -202,24 +396,33 @@ export function firstNumber(text: string | undefined): number | null {
     .rain { font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--s-rain); min-height: 14px; }
     .rain.dry { color: var(--text-muted); font-weight: var(--fw-normal); }
 
-    .actions { display: flex; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--line); }
-    .act { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--hit); padding: 0 var(--sp-3); border: 0; border-radius: calc(var(--hit) / 2); background: var(--surface-3); color: var(--text-primary); font-size: var(--fs-m); font-weight: var(--fw-medium); cursor: pointer; transition: background var(--t-fast), color var(--t-fast); }
-    .act:hover { background: var(--surface-4); }
-    .act[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+    .actions { display: flex; gap: var(--sp-2); padding: 6px 0; border-top: 1px solid var(--line); }
+    .act {
+      flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: calc(var(--hit) - 2px); padding: 0 var(--sp-3);
+      border: 1px solid var(--liquid-border); border-radius: calc(var(--hit) / 2); background: var(--surface-3); box-shadow: var(--liquid-specular);
+      color: var(--text-primary); font-size: var(--fs-m); font-weight: var(--fw-medium); cursor: pointer;
+      transition: transform 0.18s var(--spring), background var(--t-fast), color var(--t-fast);
+    }
+    .act:hover { background: var(--surface-4); transform: translateY(-1px); }
+    .act:active { transform: scale(0.95); }
+    .act[aria-pressed='true'] { background: var(--accent); border-color: var(--accent-line); color: var(--on-accent); }
     .act app-icon { transition: transform var(--t-fast); }
 
     .values { margin: var(--sp-1) 0 0; transition: opacity var(--t-fast); }
-    .values.stale { opacity: 0.4; }   /* the numbers are for an earlier time or period while the new ones arrive */
+    .values.stale { opacity: 0.4; }
     .heading { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--line-strong); font-size: var(--fs-s); font-weight: var(--fw-strong); color: var(--text-secondary); }
     .row { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 5px 0; border-top: 1px solid var(--line); font-size: var(--fs-m); }
-    .row.on { background: var(--accent-soft); margin: 0 -14px; padding: 5px 14px; }
+    .row.on { background: var(--accent-soft); margin: 0 -13px; padding: 5px 13px; }
     dt { color: var(--text-secondary); }
     dd { margin: 0; font-weight: var(--fw-strong); text-align: right; font-variant-numeric: tabular-nums; }
-    .adj { margin-left: var(--sp-1); font-size: 8px; color: var(--accent-strong); vertical-align: middle; }
+    .adj { margin-left: var(--sp-1); font-size: var(--fs-xs); font-weight: var(--fw-normal); color: var(--accent-strong); }
     .footer { margin: 6px 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
 
-    /* which run of which model these numbers are from, and whether it is the newest */
-    .runline { display: flex; align-items: center; gap: var(--sp-2); width: calc(100% + 28px); margin: var(--sp-1) -14px 0; padding: 0 14px; min-height: 34px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; background: transparent; color: var(--text-secondary); font-size: var(--fs-xs); text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
+    .runline {
+      display: flex; align-items: center; gap: var(--sp-2); width: calc(100% + 26px); margin: var(--sp-1) -13px -6px; padding: 0 13px; min-height: 32px;
+      border: 0; border-top: 1px solid var(--line); border-radius: 0 0 18px 18px; background: transparent;
+      color: var(--text-secondary); font-size: var(--fs-xs); text-align: left; cursor: pointer; font-variant-numeric: tabular-nums;
+    }
     .runline:hover { background: var(--surface-3); color: var(--text-primary); }
     .run-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .run-badge { flex: none; font-weight: var(--fw-medium); }
@@ -229,20 +432,19 @@ export function firstNumber(text: string | undefined): number | null {
     .spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--accent-strong); animation: spin 0.8s linear infinite; }
 
     @media (max-width: 700px) {
-      /* the right-hand column (menu button and layer buttons) stays clear of the card */
-      .card { margin-right: calc(var(--hit) + 8px); }
-      .input { font-size: var(--fs-xl); }
-      .temp { font-size: 44px; }
+      .wrap { width: calc(100vw - 2 * var(--gutter)); max-height: calc(100dvh - var(--left-stack-h) - 52px); }
+      .searchbox { margin-right: calc(var(--hit) + 8px); }
+      .input { font-size: var(--fs-l); }
+      /* Sit cleanly below the horizontal quick-layer liquid ribbon on phones */
+      .card { margin-top: 48px; }
+      .card:not(.collapsed) { margin-right: 0; }
+      .temp { font-size: 38px; }
       .days { grid-template-columns: repeat(4, 1fr); }
       .day:nth-child(5) { display: none; }
-      /* the time is on the bar and the run is on the model button: the card keeps to the weather */
       .when, .runline { display: none; }
-      .wrap { max-height: calc(100dvh - var(--left-stack-h) - 52px); }
-      /* the meteogram carries the numbers: the card keeps to the headline while it is open */
-      .tight .actions, .tight .now { display: none; }
+      .tight .actions, .tight .now, .tight .insights, .tight .physics-drawer { display: none; }
     }
-    /* ...and the days and the time and place line: they are on the chart */
-    .tight .days, .tight .when, .tight .re-detail { display: none; }
+    .tight .days, .tight .when { display: none; }
   `]
 })
 export class PlaceCardComponent {
@@ -254,11 +456,14 @@ export class PlaceCardComponent {
   private readonly state = inject(ForecastStateService);
   private readonly runs = inject(ModelRunsService);
   private readonly search = inject(PlaceSearchService);
+  private readonly series = inject(PointSeriesService);
   private readonly mapHost = inject(MapHostService);
   private readonly unitsService = inject(UnitsService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  /** The full list of values is open: only then are all of them read from the forecast. */
+  /** On phones, start in a slim 1-row liquid summary pill so most of the map remains clear until tapped. */
+  protected readonly collapsed = signal(typeof window !== 'undefined' && window.innerWidth <= 700);
+  protected readonly physicsOpen = signal(false);
   protected readonly expanded = this.inspector.detail;
 
   // ---- search
@@ -316,7 +521,7 @@ export class PlaceCardComponent {
     const time = new Intl.DateTimeFormat('en-IN', { timeZone: IST, hour: '2-digit', minute: '2-digit', hour12: false }).format(p.timeMs);
     return `${day} ${time} IST`;
   });
-  /** The row of the layer on the map, which is lit in the full list and shown in the summary when not already in the top four facts. */
+
   private readonly activeRow = computed(() => {
     const p = this.inspector.point();
     return p ? rowsForLayer(p.rows, this.state.activeLayerId(), this.state.level())[0] ?? null : null;
@@ -329,6 +534,57 @@ export class PlaceCardComponent {
     return r;
   });
   protected readonly adjusted = computed(() => this.inspector.point()?.rows.some(r => r.terrainAdjusted) ?? false);
+
+  /** Real-time 250 m Elevation & 10 m WorldCover microclimate shift summary relative to the raw NWP grid cell. */
+  protected readonly physicsBrief = computed(() => {
+    const p = this.inspector.point();
+    const mc = p?.microclimate;
+    if (!mc) return null;
+    const u = this.unitsService.units();
+    const tempUnit = u.temp;
+    const absShift = Math.abs(mc.totalTempDeltaC);
+    const headline = absShift >= 0.15
+      ? `${formatTempDelta(mc.totalTempDeltaC, tempUnit)}`
+      : `${Math.round(mc.fineElevationM)} m${mc.surfaceType ? ` · ${mc.surfaceType}` : ''}`;
+    const elevTransition = `${Math.round(mc.modelElevationM)} m → ${Math.round(mc.fineElevationM)} m`;
+    const elevDelta = formatTempDelta(mc.elevationTempDeltaC, tempUnit);
+    const surfaceName = mc.surfaceType ?? 'Open land';
+    const surfaceDelta = formatTempDelta(mc.surfaceTempDeltaC, tempUnit);
+    const windFactor = mc.windMultiplier !== null && Math.abs(mc.windMultiplier - 1) >= 0.03 ? `${mc.windMultiplier.toFixed(2)}×` : null;
+    const tempCompare = mc.rawTempC !== null && mc.localTempC !== null
+      ? `${tempFromC(mc.rawTempC, tempUnit).toFixed(1)}${TEMP_LABEL[tempUnit]} → ${tempFromC(mc.localTempC, tempUnit).toFixed(1)}${TEMP_LABEL[tempUnit]}`
+      : null;
+    return { headline, elevTransition, elevDelta, surfaceName, surfaceDelta, windFactor, tempCompare };
+  });
+
+  /** Real-time multi-model consensus confidence computed from the 5 global/regional models at this spot & hour. */
+  protected readonly trustBrief = computed(() => {
+    const p = this.inspector.point();
+    const data = this.series.data();
+    const timeMs = this.state.timeMs();
+    if (!p || !data || timeMs === null) return null;
+    if (`${data.lat.toFixed(2)},${data.lon.toFixed(2)}` !== `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`) return null;
+    const table = compareAt(data, CONSENSUS_MODEL_IDS, timeMs);
+    const covered = table.rows.filter(r => r.covered);
+    if (covered.length < 2) return null;
+    const tempSpreadC = table.spread.temp ?? 0;
+    const rainSpreadMm = table.spread.rain24h;
+    const u = this.unitsService.units();
+    const spreadDisp = u.temp === 'F' ? tempSpreadC * 1.8 : tempSpreadC;
+    const tier: 'ok' | 'warn' | 'bad' =
+      tempSpreadC <= 1.2 && (rainSpreadMm === null || rainSpreadMm <= 4)
+        ? 'ok'
+        : tempSpreadC <= 2.8 && (rainSpreadMm === null || rainSpreadMm <= 15)
+          ? 'warn'
+          : 'bad';
+    const headline = tier === 'ok'
+      ? `${covered.length} models agree (±${(spreadDisp / 2).toFixed(1)}${TEMP_LABEL[u.temp]})`
+      : rainSpreadMm !== null && rainSpreadMm > 6
+        ? `${covered.length} models · Δ${spreadDisp.toFixed(1)}${TEMP_LABEL[u.temp]} · rain spread`
+        : `${covered.length} models · Δ${spreadDisp.toFixed(1)}${TEMP_LABEL[u.temp]}`;
+    const colors = covered.map(r => modelColor(r.modelId));
+    return { tier, headline, colors };
+  });
 
   // ---- which run these numbers are from
   private readonly runInfo = computed(() => this.runs.active());
@@ -366,14 +622,19 @@ export class PlaceCardComponent {
     const p = this.inspector.point();
     if (p?.modelId === 'global') {
       return this.globalIsDay1()
-        ? `ECMWF IFS (0.1°) · Run ${p.run ?? ''} · Global 9 km Day 1 forecast`
-        : `ECMWF AIFS (0.25°) · Run ${p.run ?? ''} · Global 25 km forecast`;
+        ? `ECMWF IFS (0.1°) · Run ${p.run ?? ''} · Day 1 9 km forecast`
+        : `ECMWF AIFS (0.25°) · Run ${p.run ?? ''} · Extended 25 km forecast`;
     }
     const info = this.runInfo();
     if (!info?.published) return 'Forecast model';
     const lines = runLines(info, this.state.timeMs(), this.runs.nowMs());
     return `${this.catalog.model().label}. ${lines.run}. ${lines.published}. ${info.detail} Click for all the models.`;
   });
+
+  protected openModelCompare(): void {
+    this.meteogram.view.set('compare');
+    this.meteogram.open();
+  }
 
   protected toggleValues(): void {
     this.inspector.detail.update(on => !on);
@@ -395,7 +656,7 @@ export class PlaceCardComponent {
     this.query.set(this.title());
     this.searched.set(false);
     this.suggestions.set([]);
-    queueMicrotask(() => input.select()); // typing replaces the name, as on windy.com
+    queueMicrotask(() => input.select());
   }
 
   protected onInput(event: Event): void {
@@ -410,7 +671,7 @@ export class PlaceCardComponent {
     }
     this.timer = setTimeout(() => {
       void this.search.search(text).then(places => {
-        if (this.query() !== text) return; // the box has changed since
+        if (this.query() !== text) return;
         this.suggestions.set(places);
         this.searched.set(true);
       });
@@ -418,7 +679,6 @@ export class PlaceCardComponent {
   }
 
   protected onBlur(): void {
-    // a click on a result happens before this (mousedown), so the list can close now
     setTimeout(() => this.editing.set(false), 120);
   }
 
@@ -455,7 +715,6 @@ export class PlaceCardComponent {
 
   @HostListener('window:keydown.escape', ['$event'])
   protected onEscape(event: Event): void {
-    // a panel over the map (the menu, the model list, the about box) takes the key first
     if (this.editing() || event.defaultPrevented || this.panels.open() !== null) return;
     this.inspector.close();
   }

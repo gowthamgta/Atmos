@@ -106,7 +106,8 @@ export function dayNames(ms: number): { long: string; mid: string; short: string
     :host { display: contents; }
     .bar {
       position: fixed; left: 0; right: 0; bottom: var(--legend-h); height: var(--timeline-h); z-index: 900; display: flex; align-items: stretch;
-      background: var(--surface-1); box-shadow: 0 -1px 0 var(--line);
+      background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border-top: 1px solid var(--liquid-border); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
     }
     .play { flex: none; width: 54px; border: 0; background: transparent; color: var(--accent-strong); cursor: pointer; display: grid; place-items: center; transition: transform var(--t-fast), color var(--t-fast); }
     .play:hover { color: var(--text-primary); transform: scale(1.08); }
@@ -129,8 +130,9 @@ export function dayNames(ms: number): { long: string; mid: string; short: string
     /* the playhead: an accent line and the tooltip with the time, rising out of the bar */
     .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; left: calc(var(--pct) * 1%); background: var(--accent); pointer-events: none; z-index: 2; }
     .playhead .tip {
-      position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding: 4px 12px 3px; border-radius: 9px 9px 0 0; background: var(--accent); color: var(--on-accent);
-      font-size: 15px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
+      position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding: 4px 12px 3px; border-radius: 10px 10px 0 0;
+      background: var(--accent); color: var(--on-accent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 10px rgba(0, 0, 0, 0.45);
+      font-size: 14px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums;
       pointer-events: auto; cursor: grab; touch-action: none; user-select: none;
     }
     .playhead .tip:active { cursor: grabbing; }
@@ -149,12 +151,14 @@ export function dayNames(ms: number): { long: string; mid: string; short: string
     .handle.end .tip { left: 12px; border-radius: 0 9px 0 0; }
 
     .tail { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 6px; }
-    .step { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); cursor: pointer; }
+    .step { width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--text-secondary); cursor: pointer; transition: transform 0.18s var(--spring), background var(--t-fast), color var(--t-fast); }
     .step:hover { background: var(--surface-3); color: var(--text-primary); }
+    .step:active { transform: scale(0.9); }
     .step .left { transform: rotate(90deg); }
     .step .right { transform: rotate(-90deg); }
-    .speed { min-width: max(36px, var(--hit)); height: max(26px, calc(var(--hit) - 8px)); padding: 0 6px; border: 1px solid var(--line); border-radius: 13px; background: transparent; color: var(--text-secondary); font-size: 12px; font-weight: 650; cursor: pointer; font-variant-numeric: tabular-nums; }
-    .speed:hover { background: var(--surface-3); color: var(--text-primary); }
+    .speed { min-width: max(36px, var(--hit)); height: max(26px, calc(var(--hit) - 8px)); padding: 0 8px; border: 1px solid var(--liquid-border); border-radius: 14px; background: var(--surface-3); box-shadow: var(--liquid-specular); color: var(--text-primary); font-size: 12px; font-weight: 650; cursor: pointer; font-variant-numeric: tabular-nums; transition: transform 0.18s var(--spring), background var(--t-fast); }
+    .speed:hover { background: var(--surface-4); }
+    .speed:active { transform: scale(0.92); }
 
     @media (max-width: 700px) {
       .play { width: 44px; }

@@ -42,11 +42,14 @@ import { ModelListComponent } from './model-list.component';
     :host { display: contents; }
     .wrap { position: relative; display: flex; justify-content: flex-end; }
     .pill {
-      display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-3); border: 0; border-radius: 22px;
-      background: var(--surface-1); color: var(--text-primary); box-shadow: var(--shadow-1); cursor: pointer; text-align: left; transition: background var(--t-fast);
+      display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding: var(--sp-1) var(--sp-3); border: 1px solid var(--liquid-border); border-radius: 22px;
+      background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      color: var(--text-primary); box-shadow: var(--liquid-specular), var(--liquid-shadow); cursor: pointer; text-align: left;
+      transition: transform 0.2s var(--spring), background var(--t-fast), box-shadow var(--t-fast);
     }
-    .pill:hover, .pill.open { background: var(--surface-2); }
-    .pill.open { box-shadow: 0 0 0 2px var(--model-color), var(--shadow-1); }
+    .pill:hover, .pill.open { background: var(--liquid-bg-hover); transform: translateY(-1px); }
+    .pill:active { transform: scale(0.95); }
+    .pill.open { box-shadow: 0 0 0 2px var(--model-color), var(--liquid-specular), var(--liquid-shadow); }
     .text { display: flex; flex-direction: column; line-height: var(--lh-tight); min-width: 0; }
     .l1 { display: flex; align-items: baseline; gap: 5px; font-size: var(--fs-l); }
     .l1 strong { font-weight: var(--fw-strong); }
@@ -56,7 +59,9 @@ import { ModelListComponent } from './model-list.component';
     .pill.open .chev { transform: rotate(180deg); }
     .pop {
       position: absolute; right: 0; bottom: calc(100% + 8px); width: min(430px, calc(100vw - 2 * var(--gutter))); max-height: calc(100dvh - var(--stack-h) - 90px); overflow-y: auto;
-      padding: var(--sp-3); background: var(--surface-solid); border-radius: var(--radius-l); box-shadow: var(--shadow-2); animation: sheet-in var(--t-med) both; overscroll-behavior: contain;
+      padding: var(--sp-3); background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); border-radius: var(--radius-l); box-shadow: var(--liquid-specular), var(--liquid-shadow);
+      animation: sheet-in var(--t-med) both; overscroll-behavior: contain;
     }
     .pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-2); }
     .pop-head strong { font-size: var(--fs-xl); font-weight: var(--fw-strong); }

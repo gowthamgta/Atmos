@@ -2,7 +2,7 @@ import { degToCompass } from '../domain/models/compass';
 import { METRIC, TEMP_LABEL, Units, formatPressure, formatRain, formatWind, tempFromC } from '../units/units';
 import { Level, LEVEL_KM } from './forecast-layers';
 import { layerMeaning } from './layer-meaning';
-import { PointTerrain, TerrainContext, TerrainMode, applyTerrain } from './terrain-correction';
+import { PointTerrain, TerrainContext, TerrainMode, applyTerrain, LAPSE_RATE_C_PER_M, lulcLabel } from './terrain-correction';
 
 /** Fields read for the click card at the ground. */
 export const SURFACE_INSPECT_VARS = [
@@ -56,15 +56,30 @@ export interface PointRow {
   heading?: boolean;
 }
 
+export interface MicroclimateSummary {
+  fineElevationM: number;
+  modelElevationM: number;
+  dzM: number;
+  surfaceType: string | null;
+  rawTempC: number | null;
+  localTempC: number | null;
+  elevationTempDeltaC: number;
+  surfaceTempDeltaC: number;
+  totalTempDeltaC: number;
+  windMultiplier: number | null;
+}
+
 export interface PointForecast {
   lat: number;
   lon: number;
   district: string | null;
   state: string | null;
-  /** Ground height from the 90 m terrain (null while it is unavailable). */
+  /** Ground height from the 250 m terrain (null while it is unavailable). */
   elevationM: number | null;
-  /** Land cover category from 100 m ESA WorldCover (null when unclassified or unavailable). */
+  /** Land cover category from 10 m / 250 m ESA WorldCover (null when unclassified or unavailable). */
   surfaceType?: string | null;
+  /** Exact terrain & land-cover microclimate breakdown relative to the raw model cell. */
+  microclimate?: MicroclimateSummary | null;
   /** Fraction of land (0..1) from the fine DEM at this coordinate. */
   landFine?: number | null;
   /** Model id, display label, and run id used for this point forecast. */
@@ -108,6 +123,36 @@ const tempText = (c: number, units: Units, digits = 1): string => (Number.isNaN(
 function windText(u: number, v: number, factor = 1, units: Units = METRIC): string {
   const w = windFromUV(u, v);
   return Number.isNaN(w.speedMs) ? '–' : `${formatWind(w.speedMs * factor, units)} from ${degToCompass(w.fromDeg)}`;
+}
+
+/** Computes the exact elevation and land-cover adjustments applied to the raw model cell at this location. */
+export function computeMicroclimate(
+  values: Record<string, number>,
+  terrain: PointTerrain,
+  where?: { timeMs: number; lat: number; lon: number },
+): MicroclimateSummary {
+  const rawTemp = values['t2m'];
+  const hasTemp = rawTemp !== undefined && Number.isFinite(rawTemp);
+  const windMs = Number.isNaN(values['u10']) || Number.isNaN(values['v10']) ? undefined : Math.hypot(values['u10'], values['v10']);
+  const ctx: TerrainContext = { terrain, liftWind: liftWindAt(values), windMs, ...where };
+  const baseTemp = hasTemp ? rawTemp : 0;
+  const adjustedTemp = applyTerrain('temperature', baseTemp, ctx);
+  const totalTempDeltaC = adjustedTemp - baseTemp;
+  const elevationTempDeltaC = -LAPSE_RATE_C_PER_M * terrain.dz;
+  const surfaceTempDeltaC = totalTempDeltaC - elevationTempDeltaC;
+  const windMultiplier = windMs !== undefined ? applyTerrain('wind', 1, ctx) : null;
+  return {
+    fineElevationM: terrain.fine,
+    modelElevationM: terrain.model,
+    dzM: terrain.dz,
+    surfaceType: terrain.lulc ? lulcLabel(terrain.lulc) : null,
+    rawTempC: hasTemp ? rawTemp : null,
+    localTempC: hasTemp ? adjustedTemp : null,
+    elevationTempDeltaC,
+    surfaceTempDeltaC,
+    totalTempDeltaC,
+    windMultiplier,
+  };
 }
 
 /**

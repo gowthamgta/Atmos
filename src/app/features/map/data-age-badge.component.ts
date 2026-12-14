@@ -54,11 +54,15 @@ export function dataAgeMessage(input: {
   styles: [`
     :host { display: contents; }
     .badge {
-      position: fixed; left: 50%; top: 72px; transform: translateX(-50%); z-index: var(--z-ui);
+      position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 56px); transform: translateX(-50%); z-index: var(--z-ui);
       display: inline-flex; align-items: center; gap: var(--sp-2); max-width: calc(100vw - 24px);
       min-height: 30px; padding: 4px 14px; border-radius: 15px;
-      background: var(--surface-1); color: var(--warn); box-shadow: var(--shadow-2);
+      background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); color: var(--warn); box-shadow: var(--liquid-specular), var(--liquid-shadow);
       font-size: var(--fs-s); font-weight: var(--fw-medium); line-height: 1.3; text-align: center;
+    }
+    @media (max-width: 700px) {
+      .badge { top: calc(env(safe-area-inset-top, 0px) + var(--gutter) + var(--hit) + 50px); }
     }
   `],
 })

@@ -7,7 +7,7 @@ import { ForecastCatalogService } from './forecast-catalog.service';
 import { ForecastStateService } from './forecast-state.service';
 import { bracketSteps, sampleGrid, stepGrid } from './forecast.model';
 import { sampleRg16Bitmap } from './bitmap-sampler';
-import { PointForecast, blendTime, buildPointRows, inspectVars, summaryVars } from './point-forecast';
+import { PointForecast, blendTime, buildPointRows, computeMicroclimate, inspectVars, summaryVars } from './point-forecast';
 import { lulcLabel } from './terrain-correction';
 import { TerrainService } from './terrain.service';
 import { ConsensusService } from './consensus.service';
@@ -265,6 +265,7 @@ export class ForecastInspectorService {
         placeRegion: rev?.region ?? null,
         elevationM: ground?.fine ?? null,
         surfaceType: ground?.lulc ? lulcLabel(ground.lulc) : null,
+        microclimate: ground ? computeMicroclimate(values, ground, { timeMs: time, lat, lon }) : null,
         landFine: ground?.landFine ?? null,
         modelId: manifest.model,
         modelLabel: this.catalog.model().label,

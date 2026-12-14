@@ -141,12 +141,12 @@ const COMPARE_TABS: readonly { id: CompareVar; label: string }[] = [
       /* it stops short of the right-hand column (menu, layers, zoom, model), which keeps its place and its height */
       width: min(calc(100vw - 2 * var(--gutter) - 240px), 1080px);
       max-height: min(72dvh, 620px); overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-3) var(--sp-4) var(--sp-3);
-      background: var(--surface-1);
-      backdrop-filter: blur(28px) saturate(180%);
-      -webkit-backdrop-filter: blur(28px) saturate(180%);
-      border: 1px solid var(--line);
+      background: var(--liquid-bg);
+      backdrop-filter: var(--liquid-blur);
+      -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border);
       border-radius: var(--radius-l);
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.2);
+      box-shadow: var(--liquid-specular), var(--liquid-shadow);
       color: var(--text-primary); animation: sheet-in var(--t-med) both;
     }
     /* name | the two choices | tools, in one row when there is room; the choices drop under the name when there is not */

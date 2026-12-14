@@ -77,7 +77,11 @@ const TICKS = [20, 30, 40, 50, 60].map(dbz => ({ label: String(dbz), pos: (((dbz
   `,
   styles: [`
     :host { display: contents; }
-    .bar { position: fixed; left: 0; right: 0; bottom: var(--legend-h); height: var(--timeline-h); z-index: 900; display: flex; align-items: stretch; background: var(--surface-1); box-shadow: 0 -1px 0 var(--line); }
+    .bar {
+      position: fixed; left: 0; right: 0; bottom: var(--legend-h); height: var(--timeline-h); z-index: 900; display: flex; align-items: stretch;
+      background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border-top: 1px solid var(--liquid-border);
+    }
     .play { flex: none; width: 54px; border: 0; background: transparent; color: var(--accent-strong); cursor: pointer; display: grid; place-items: center; transition: transform var(--t-fast), color var(--t-fast); }
     .play:hover:not(:disabled) { color: var(--text-primary); transform: scale(1.08); }
     .play:disabled { opacity: 0.5; cursor: progress; }

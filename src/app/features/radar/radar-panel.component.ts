@@ -77,14 +77,15 @@ const FRESHNESS_LABEL: Record<string, string> = {
   `,
   styles: [`
     :host { display: contents; }
-    .panel { position: fixed; left: 12px; bottom: calc(var(--bars-h) + 12px); z-index: 900; width: min(300px, calc(100vw - 24px)); padding: 12px 14px; color: var(--text-primary); font-family: var(--font-body); font-size: 12px; max-height: calc(100dvh - var(--bars-h) - 12px - var(--gutter) - 46px - 12px); overflow-y: auto; } /* its top stays 12px under the search bar (46px high, var(--gutter) from the top), so its own buttons can be reached */
+    .panel { position: fixed; left: 12px; bottom: calc(var(--bars-h) + 12px); z-index: 900; width: min(300px, calc(100vw - 24px)); padding: 12px 14px; color: var(--text-primary); font-family: var(--font-body); font-size: 12px; max-height: calc(100dvh - var(--bars-h) - 12px - var(--gutter) - 46px - 52px); overflow-y: auto; }
     header { display: flex; align-items: center; gap: 10px; }
     .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: none; flex: none; }
     .heading { flex: 1; min-width: 0; }
     .heading strong { display: block; font-size: 14px; }
     .sub { color: var(--text-muted); font-size: 11px; }
-    .icon-btn { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 10px; border: 1px solid var(--glass-border); background: var(--surface-3); color: var(--text-primary); font-size: 18px; cursor: pointer; }
+    .icon-btn { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 50%; border: 1px solid var(--liquid-border); background: var(--surface-3); box-shadow: var(--liquid-specular); color: var(--text-primary); font-size: 18px; cursor: pointer; transition: transform 0.18s var(--spring), background var(--t-fast); }
     .icon-btn:hover:not(:disabled) { background: var(--surface-4); }
+    .icon-btn:active:not(:disabled) { transform: scale(0.92); }
     .icon-btn:disabled { opacity: 0.5; cursor: progress; }
     .icon-btn svg { transition: transform 0.2s; }
     .compact-only { display: none; }
