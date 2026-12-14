@@ -68,3 +68,10 @@ def test_the_newest_cycle_is_built_all_four_cycles_of_the_day(monkeypatch):
     for hour in (0, 6, 12, 18):
         monkeypatch.setattr(fetch_ifs.requests, "get", lambda *a, h=hour, **k: _Resp(200, {"completed": True, "reference_time": f"2026-10-07T{h:02d}:00:00Z"}))
         assert fetch_ifs.latest_run() == datetime(2026, 10, 7, hour, tzinfo=timezone.utc)
+
+
+def test_falls_back_to_previous_cycle_when_newest_025_levels_are_not_published_yet(monkeypatch):
+    monkeypatch.setattr(fetch_ifs.requests, "get", lambda *a, **k: _Resp(200, {"completed": True, "reference_time": "2026-10-07T06:00:00Z"}))
+    # 06Z + 144h = 2026-10-13T0600 -> 404; previous 00Z + 144h = 2026-10-13T0000 -> 200
+    monkeypatch.setattr(fetch_ifs.requests, "head", lambda url, **k: _Resp(404 if "2026-10-13T0600" in url else 200))
+    assert fetch_ifs.latest_run() == datetime(2026, 10, 7, 0, tzinfo=timezone.utc)

@@ -64,7 +64,7 @@ export class ForecastCatalogService implements OnDestroy {
     if (this.aheadStarted || typeof window === 'undefined') return;
     this.aheadStarted = true;
     const idle = (fn: () => void) => ('requestIdleCallback' in window ? window.requestIdleCallback(fn, { timeout: 5000 }) : setTimeout(fn, 2000));
-    idle(async () => {
+    const runAhead = async () => {
       for (const def of FORECAST_MODELS) {
         if (this.known.has(def.id)) continue;
         try {
@@ -75,7 +75,8 @@ export class ForecastCatalogService implements OnDestroy {
           // read when the model is chosen
         }
       }
-    });
+    };
+    setTimeout(() => idle(() => void runAhead()), 2200);
   }
 
   /** Re-reads latest.json and, if the run changed, the manifest. De-duplicates concurrent calls. */

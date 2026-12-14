@@ -13,11 +13,11 @@ export const TILE_NONE = 255;
 export type TerrainLevel = 0 | 1 | 2;
 
 /**
- * The detail level for a map zoom. 250 m tiles (`L1`, 450 px/deg) cover zoom 5 and closer;
- * `L2` (1.08 km) is used only when zoomed far out.
+ * The detail level for a map zoom. `L2` (1.08 km, ~9 KB/tile) covers regional views below zoom 7.5 so startup
+ * downloads stay tiny and fast; 250 m tiles (`L1`, 450 px/deg) load automatically once zoomed in to >= 7.5.
  */
 export function terrainLevelForZoom(zoom: number): TerrainLevel {
-  return zoom >= 5 ? 1 : 2;
+  return zoom >= 7.5 ? 1 : 2;
 }
 
 /**

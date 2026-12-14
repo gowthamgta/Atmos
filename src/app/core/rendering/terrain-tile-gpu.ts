@@ -254,14 +254,16 @@ export class TerrainTileGpu {
       if (this.slots.has(name) || this.tilesPending.has(name) || this.noRoom.has(name) || this.recentlyFailed(name)) continue;
       this.loadTile(gl, data, name, level);
     }
-    // the tiles just outside the view are loaded ahead of a pan, into free slots only: they never push out a tile on screen
-    const ahead = tilesInBounds(this.tileGrid, { west: bounds.west - 1, south: bounds.south - 1, east: bounds.east + 1, north: bounds.north + 1 }, this.presentTiles(data));
-    let free = this.slots.freeCount() - this.tilesPending.size;
-    for (const name of ahead) {
-      if (free <= 0) break;
-      if (this.tilesOnScreen.has(name) || this.slots.has(name) || this.tilesPending.has(name) || this.recentlyFailed(name)) continue;
-      this.loadTile(gl, data, name, level);
-      free--;
+    // Preload a small batch ahead of a pan only after active on-screen tiles have settled
+    if (this.tilesPending.size <= 3) {
+      const ahead = tilesInBounds(this.tileGrid, { west: bounds.west - 1, south: bounds.south - 1, east: bounds.east + 1, north: bounds.north + 1 }, this.presentTiles(data));
+      let free = Math.min(4, this.slots.freeCount() - this.tilesPending.size);
+      for (const name of ahead) {
+        if (free <= 0) break;
+        if (this.tilesOnScreen.has(name) || this.slots.has(name) || this.tilesPending.has(name) || this.recentlyFailed(name)) continue;
+        this.loadTile(gl, data, name, level);
+        free--;
+      }
     }
     if (this.tileMapDirty) this.uploadTileMap(gl);
   }

@@ -71,11 +71,13 @@ def mirror_status(site: str, base_url: str, model: str, get: Callable = session_
         path_tpl = manifest.get("path", "{var}/{h:03d}.png")
         files = [path_tpl.replace("{var}", var).replace("{h:03d}", f"{step['h']:03d}") for var in manifest["vars"] for step in manifest["steps"]]
 
+        has_t2m = "t2m" in manifest.get("vars", {})
+
         def pull(rel: str) -> None:
             try:
                 data = _fetch(get, f"{base_url}/{model}/{run}/{rel}")
             except NotLive:
-                if rel.startswith("tcwv/"):
+                if rel.startswith("tcwv/") or (rel.startswith("temp/") and has_t2m):
                     print(f"warning: {model}/{run}/{rel} not found (404), skipping")
                     return
                 raise

@@ -618,8 +618,6 @@ def build_multimodel_grid(site: str, workers: int = 4, steps_limit: int | None =
             "calibration": "Elevation lapse-rate standardization & Trotta (2024) probability matching",
         },
     }
-    if "t2m" in manifest["vars"] and "temp" not in manifest["vars"]:
-        manifest["vars"]["temp"] = dict(manifest["vars"]["t2m"])
     write(os.path.join(run_dir, "manifest.json"), json.dumps(manifest, indent=2).encode())
 
     # Keep only newest assembly in BLEND_ID directory

@@ -347,7 +347,7 @@ export class ForecastMapController {
         ))).finally(() => next(i + 2));
       });
     };
-    setTimeout(() => next(0), 400); // start promptly once the first view and wind particles settle
+    setTimeout(() => next(0), 1200); // start after the first view, terrain, and wind settle so initial paint is uncontended
   }
   private prefetchedFor = '';
 
