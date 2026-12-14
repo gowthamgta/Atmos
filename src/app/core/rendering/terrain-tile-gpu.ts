@@ -74,25 +74,40 @@ TerrainSample tileSampleOpt(float lat, float lon, bool fast) {
 
   if (fast) {
     vec2 s = fr * fr * (3.0 - 2.0 * fr);
-    float elev = 0.0;
-    float land = 0.0;
+    vec4 c00 = texelFetch(u_tiles, ivec3(i1, slot), 0);
+    vec4 c10 = texelFetch(u_tiles, ivec3(min(i1 + ivec2(1, 0), hi), slot), 0);
+    vec4 c01 = texelFetch(u_tiles, ivec3(min(i1 + ivec2(0, 1), hi), slot), 0);
+    vec4 c11 = texelFetch(u_tiles, ivec3(min(i1 + ivec2(1, 1), hi), slot), 0);
+    float h00 = decode(c00, u_demEnc);
+    float h10 = decode(c10, u_demEnc);
+    float h01 = decode(c01, u_demEnc);
+    float h11 = decode(c11, u_demEnc);
+
+    float w00 = (1.0 - s.x) * (1.0 - s.y);
+    float w10 = s.x * (1.0 - s.y);
+    float w01 = (1.0 - s.x) * s.y;
+    float w11 = s.x * s.y;
+
+    float elev = h00 * w00 + h10 * w10 + h01 * w01 + h11 * w11;
+    float land = c00.b * w00 + c10.b * w10 + c01.b * w01 + c11.b * w11;
+
     vec4 micro = vec4(0.0);
-    float lulc = 0.0;
-    for (int k = 0; k < 4; k++) {
-      ivec2 o = ivec2(k & 1, k >> 1);
-      ivec2 p = min(i1 + o, hi);
-      vec4 c = texelFetch(u_tiles, ivec3(p, slot), 0);
-      float w = (o.x == 1 ? s.x : 1.0 - s.x) * (o.y == 1 ? s.y : 1.0 - s.y);
-      elev += decode(c, u_demEnc) * w;
-      land += c.b * w;
-      int cls = int(c.a * 255.0 + 0.5);
-      if (cls == 50) micro.x += w;
-      else if (cls == 10 || cls == 95) micro.y += w;
-      else if (cls == 40 || cls == 90) micro.z += w;
-      else if (cls == 80) micro.w += w;
-      if ((o.x == 1) == (fr.x > 0.5) && (o.y == 1) == (fr.y > 0.5)) lulc = float(cls);
-    }
-    return TerrainSample(vec2(max(elev, 0.0), clamp(land, 0.0, 1.0)), micro, lulc, vec2(0.0), 1.0);
+    int k00 = int(c00.a * 255.0 + 0.5);
+    int k10 = int(c10.a * 255.0 + 0.5);
+    int k01 = int(c01.a * 255.0 + 0.5);
+    int k11 = int(c11.a * 255.0 + 0.5);
+    if (k00 == 50) micro.x += w00; else if (k00 == 10 || k00 == 95) micro.y += w00; else if (k00 == 40 || k00 == 90) micro.z += w00; else if (k00 == 80) micro.w += w00;
+    if (k10 == 50) micro.x += w10; else if (k10 == 10 || k10 == 95) micro.y += w10; else if (k10 == 40 || k10 == 90) micro.z += w10; else if (k10 == 80) micro.w += w10;
+    if (k01 == 50) micro.x += w01; else if (k01 == 10 || k01 == 95) micro.y += w01; else if (k01 == 40 || k01 == 90) micro.z += w01; else if (k01 == 80) micro.w += w01;
+    if (k11 == 50) micro.x += w11; else if (k11 == 10 || k11 == 95) micro.y += w11; else if (k11 == 40 || k11 == 90) micro.z += w11; else if (k11 == 80) micro.w += w11;
+
+    int kNear = fr.y > 0.5 ? (fr.x > 0.5 ? k11 : k01) : (fr.x > 0.5 ? k10 : k00);
+    // Smooth analytical slope directly from the 4 bilinear neighbours (0 extra texture reads, no 2x2 quad staircases)
+    float dH_du = mix(h10 - h00, h11 - h01, s.y);
+    float dH_dv = mix(h01 - h00, h11 - h10, s.x);
+    float cosLat = max(cos(radians(lat)), 0.1);
+    vec2 slope = vec2(dH_du / (cosLat * M_PER_DEG), -dH_dv / M_PER_DEG) * u_tilePx;
+    return TerrainSample(vec2(max(elev, 0.0), clamp(land, 0.0, 1.0)), micro, float(kNear), slope, 1.0);
   }
 
   vec4 wx = catmullWeights(fr.x);

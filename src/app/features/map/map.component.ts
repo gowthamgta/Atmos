@@ -135,13 +135,14 @@ export class MapComponent implements OnInit, OnDestroy {
     this.updateRadarMosaicOverlay(mosaic);
   });
 
-  // Reactive Effect: the relief shaded into radar echoes (disabled since terrain DEM tiles removed)
+  // Reactive Effect: the relief shaded into radar echoes
   private radarReliefEffect = effect(() => {
     const layer = this.radarLayer;
     if (!layer) return;
-    layer.setTerrain(null);
-    layer.setRelief(0);
-    layer.setLite(isPhone());
+    const on = this.forecastState.relief();
+    layer.setTerrain(on ? this.terrain.data() : null);
+    layer.setRelief(on ? 0.55 : 0);
+    layer.setLite(isPhone() || this.lowPower.lowPower());
   });
 
   // Reactive Effect: the haze that marks where the radars see little (far away, behind mountains), under the echoes

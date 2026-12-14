@@ -111,10 +111,9 @@ float bicubic(vec2 px) {
 }
 
 // How the 90 m ground lights an echo: hills lit from the north-west, 1.0 on flat ground, at sea and where the ground is not loaded.
-float reliefShade(float lat, float lon, float outElev, float outLand, float outValid, vec2 screenSlope, vec2 anaSlope) {
+float reliefShade(float lat, float lon, float outElev, float outLand, float outValid, vec2 anaSlope) {
   if (outValid < 0.5) return 1.0;
-  vec2 slp = u_lite == 1 ? clamp(screenSlope, vec2(-2.0), vec2(2.0)) : anaSlope;
-  vec3 n = normalize(vec3(-slp * 3.0, 1.0));
+  vec3 n = normalize(vec3(-anaSlope * 3.0, 1.0));
   vec3 light = normalize(vec3(-0.55, 0.55, 0.63));
   float shade = dot(n, light) / light.z;
   return mix(1.0, clamp(1.0 + u_relief * (shade - 1.0), 0.55, 1.4), outLand);
@@ -129,10 +128,6 @@ void main() {
   if (u_terrainOn == 1 && u_relief > 0.0 && lon >= u_terrainBox.x && lon <= u_terrainBox.z && lat >= u_terrainBox.y && lat <= u_terrainBox.w) {
     ts = tileSampleOpt(lat, lon, u_lite == 1);
   }
-  vec2 stepM = vec2(max(abs(dFdx(lon)) * M_PER_DEG * max(cos(radians(lat)), 0.15), 1.0),
-                    max(abs(dFdy(lat)) * M_PER_DEG, 1.0));
-  vec2 screenSlope = vec2(dFdx(ts.ground.x) / stepM.x * (dFdx(lon) >= 0.0 ? 1.0 : -1.0),
-                          dFdy(ts.ground.x) / stepM.y * (dFdy(lat) >= 0.0 ? 1.0 : -1.0));
   vec2 uv = vec2((v_merc.x - u_box.x) / (u_box.z - u_box.x), (u_lat.x - lat) / (u_lat.x - u_lat.y));
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) discard;
   // the first and last row/column sit on the edges of the box (index = fraction * (size - 1)), centres at +0.5
@@ -161,7 +156,7 @@ void main() {
   float a = c.a * feather * u_opacity * texture(u_fade, tc).r;
   if (a <= 0.001) discard;
   vec3 rgb = c.rgb;
-  if (u_terrainOn == 1 && u_relief > 0.0) rgb *= reliefShade(lat, lon, ts.ground.x, ts.ground.y, ts.valid, screenSlope, ts.slope);
+  if (u_terrainOn == 1 && u_relief > 0.0) rgb *= reliefShade(lat, lon, ts.ground.x, ts.ground.y, ts.valid, ts.slope);
   outColor = vec4(rgb * a, a);   // premultiplied for MapLibre's blend function
 }`;
 

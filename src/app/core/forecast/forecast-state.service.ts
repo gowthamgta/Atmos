@@ -16,12 +16,12 @@ import {
   windVars,
 } from './forecast-layers';
 
-/** Which forecast layer is shown, at what time, and playback state. */
+/** Terrain relief is enabled by default on both mobile and desktop (only off when the user explicitly toggles it off). */
 function initialRelief(): boolean {
   try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(RELIEF_CHOICE_KEY) === 'on';
+    return typeof localStorage === 'undefined' || localStorage.getItem(RELIEF_CHOICE_KEY) !== 'off';
   } catch {
-    return false;
+    return true;
   }
 }
 

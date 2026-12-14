@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { ForecastStateService } from '../forecast/forecast-state.service';
-import { RELIEF_CHOICE_KEY, WEAK_FPS, WEAK_PIXEL_RATIO, weakHardware } from './device-profile';
+import { RELIEF_CHOICE_KEY, WEAK_FPS, WEAK_PIXEL_RATIO, gpuRenderer, weakHardware } from './device-profile';
 
 /**
  * Lighter drawing on a device that cannot keep up (the owner, 3 Nov 2026: "if a system is not capable then turn off terrain relief"). Weak
@@ -55,7 +55,10 @@ export class LowPowerService {
     } catch {
       // no storage: no choice remembered
     }
-    if (chosen === null) this.state.relief.set(false);
+    // Keep 4-tap shader terrain relief enabled on real GPUs; only turn relief off automatically on software renderers unless user chose otherwise.
+    if (chosen === null && /swiftshader|llvmpipe|software|basic render|mesa offscreen/i.test(gpuRenderer())) {
+      this.state.relief.set(false);
+    }
     const dpr = window.devicePixelRatio || 1;
     if (map.getPixelRatio() > WEAK_PIXEL_RATIO) map.setPixelRatio(Math.min(dpr, WEAK_PIXEL_RATIO));
   }

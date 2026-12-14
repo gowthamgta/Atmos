@@ -264,14 +264,8 @@ void main() {
     fineGround = ts.valid > 0.5 ? ts.ground : regModel;
     fineMicro = ts.valid > 0.5 ? ts.micro : vec4(0.0);
     fineLulc = ts.valid > 0.5 ? ts.lulc : 0.0;
-    if (u_relief > 0.0 && ts.valid > 0.5 && u_lite == 0) fineSlope = ts.slope;
+    if (u_relief > 0.0 && ts.valid > 0.5) fineSlope = ts.slope;
   }
-  // Unconditional hardware derivatives for mobile u_lite relief (avoids branching artifacts and cuts 17 texture fetches to 4)
-  vec2 screenStepM = vec2(max(abs(dFdx(lon)) * M_PER_DEG * max(cos(radians(lat)), 0.15), 1.0),
-                          max(abs(dFdy(lat)) * M_PER_DEG, 1.0));
-  vec2 screenGrad = vec2(dFdx(fineGround.x) / screenStepM.x * (dFdx(lon) >= 0.0 ? 1.0 : -1.0),
-                         dFdy(fineGround.x) / screenStepM.y * (dFdy(lat) >= 0.0 ? 1.0 : -1.0));
-  if (onGround && u_lite == 1 && u_relief > 0.0) fineSlope = clamp(screenGrad, vec2(-2.0), vec2(2.0));
 
   bool hasAnyTerrain = onGround && (fineGround.y > 0.001 || fineGround.x > 0.0);
   if (hasAnyTerrain && u_terrainMode != 0) {
