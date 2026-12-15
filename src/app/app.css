@@ -70,23 +70,25 @@
   backdrop-filter: var(--liquid-blur);
   -webkit-backdrop-filter: var(--liquid-blur);
   color: var(--text-primary);
+  text-shadow: var(--text-halo);
   box-shadow: var(--liquid-specular), var(--liquid-shadow);
   cursor: pointer;
+  contain: layout style;
   transition: transform 0.22s var(--spring), background var(--t-fast), border-color var(--t-fast);
 }
 
 .menu-btn:hover {
   background: var(--liquid-bg-hover);
-  transform: translateY(-1px);
+  transform: translateY(-1px) scale(1.04);
 }
 
 .menu-btn:active {
-  transform: scale(0.93);
+  transform: scale(0.92);
 }
 
 .menu-btn[aria-expanded='true'] {
   background: var(--liquid-active);
-  border-color: rgba(255, 255, 255, 0.38);
+  border-color: rgba(255, 255, 255, 0.56);
   color: var(--on-accent);
   box-shadow: var(--liquid-active-shadow);
 }

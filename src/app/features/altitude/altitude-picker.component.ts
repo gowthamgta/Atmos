@@ -152,10 +152,10 @@ const SLIDER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
     .slider::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: var(--text-muted); }
     .slider::-moz-range-track { height: 2px; border-radius: 1px; background: var(--text-muted); }
     .slider::-webkit-slider-thumb {
-      -webkit-appearance: none; appearance: none; width: 22px; height: 22px; margin-top: -10px; border: 0; border-radius: 50%;
-      background: var(--accent); box-shadow: var(--shadow-1); transition: box-shadow var(--t-fast);
+      -webkit-appearance: none; appearance: none; width: 22px; height: 22px; margin-top: -10px; border: 1px solid rgba(255, 255, 255, 0.72); border-radius: 50%;
+      background: var(--liquid-orb); box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgba(0, 0, 0, 0.35); transition: transform 0.18s var(--spring), box-shadow var(--t-fast);
     }
-    .slider::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: var(--shadow-1); transition: box-shadow var(--t-fast); }
+    .slider::-moz-range-thumb { width: 22px; height: 22px; border: 1px solid rgba(255, 255, 255, 0.72); border-radius: 50%; background: var(--liquid-orb); box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgba(0, 0, 0, 0.35); transition: transform 0.18s var(--spring), box-shadow var(--t-fast); }
     .slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--accent-strong); }
     .slider:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--accent-strong); }
 

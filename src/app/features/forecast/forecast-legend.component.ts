@@ -75,29 +75,39 @@ export function shortUnit(unit: string): string {
     }
   `,
   styles: [`
-    :host { display: contents; --tick-bg: rgba(0, 0, 0, 0.58); }
-    .legend { position: fixed; left: 0; right: 0; bottom: 0; height: var(--legend-h); z-index: 910; background: var(--surface-0); }
-    .bar { position: relative; height: 100%; box-shadow: 0 -1px 0 var(--line); }
+    :host { display: contents; --tick-bg: rgba(12, 20, 32, 0.36); }
+    .legend { position: fixed; left: 0; right: 0; bottom: 0; height: var(--legend-h); z-index: 910; background: var(--surface-0); contain: layout style; }
+    .bar { position: relative; height: 100%; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28); }
     .unit {
-      position: absolute; left: 0; top: 0; bottom: 0; z-index: 1; min-width: var(--hit); padding: 0 12px 0 10px; border: 0; background: rgba(0, 0, 0, 0.62); color: #fff;
+      position: absolute; left: 4px; top: 2px; bottom: 2px; z-index: 1; min-width: var(--hit); padding: 0 12px 0 10px;
+      border: 1px solid rgba(255, 255, 255, 0.36); border-radius: 12px;
+      background: rgba(12, 20, 32, 0.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
       font-size: var(--fs-xs); font-weight: var(--fw-strong); letter-spacing: 0.02em; cursor: pointer; white-space: nowrap; max-width: 40vw; overflow: hidden; text-overflow: ellipsis;
+      transition: transform 0.18s var(--spring), background var(--t-fast);
     }
-    .unit:not(:disabled):hover { background: rgba(0, 0, 0, 0.78); }
+    .unit:not(:disabled):hover { background: rgba(12, 20, 32, 0.62); transform: scale(1.03); }
     .unit:disabled { cursor: default; }
     .tick {
-      position: absolute; top: 50%; left: clamp(64px, calc(var(--p) * 1%), calc(100% - 52px)); transform: translate(-50%, -50%); padding: 1px 6px; border-radius: 9px;
-      background: var(--tick-bg); color: #fff; font-size: var(--fs-s); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+      position: absolute; top: 50%; left: clamp(64px, calc(var(--p) * 1%), calc(100% - 52px)); transform: translate(-50%, -50%); padding: 1px 7px; border-radius: 10px;
+      background: var(--tick-bg); border: 1px solid rgba(255, 255, 255, 0.22); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); font-size: var(--fs-s); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
     }
-    .about { position: absolute; right: 0; top: 0; bottom: 0; z-index: 1; display: grid; place-items: center; width: max(34px, var(--hit)); padding: 0; border: 0; background: rgba(0, 0, 0, 0.62); color: #fff; cursor: pointer; }
-    .about:hover, .about.on { background: rgba(0, 0, 0, 0.82); }
+    .about {
+      position: absolute; right: 4px; top: 2px; bottom: 2px; z-index: 1; display: grid; place-items: center; width: max(30px, calc(var(--hit) - 4px)); padding: 0;
+      border: 1px solid rgba(255, 255, 255, 0.36); border-radius: 50%;
+      background: rgba(12, 20, 32, 0.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45); color: #fff; cursor: pointer;
+      transition: transform 0.18s var(--spring), background var(--t-fast);
+    }
+    .about:hover, .about.on { background: rgba(12, 20, 32, 0.64); transform: scale(1.05); }
     .about.on { color: var(--accent-strong); }
     .about:focus-visible { outline-offset: -3px; }
 
     .pop {
       position: fixed; right: var(--gutter); bottom: calc(var(--bars-h) + 12px); z-index: var(--z-panel); width: min(440px, calc(100vw - 2 * var(--gutter))); max-height: calc(100dvh - var(--bars-h) - 90px); overflow-y: auto;
-      padding: var(--sp-3) var(--sp-4); background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
-      border: 1px solid var(--liquid-border); border-radius: var(--radius-l); box-shadow: var(--liquid-specular), var(--liquid-shadow);
-      color: var(--text-primary); animation: sheet-in var(--t-med) both; overscroll-behavior: contain;
+      padding: var(--sp-3) var(--sp-4); background: var(--liquid-sheet-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); border-radius: 24px; box-shadow: var(--liquid-specular), var(--liquid-shadow);
+      color: var(--text-primary); contain: layout style; animation: sheet-in var(--t-med) both; overscroll-behavior: contain;
     }
     .pop-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
     .pop-head strong { font-size: var(--fs-xl); font-weight: var(--fw-strong); }

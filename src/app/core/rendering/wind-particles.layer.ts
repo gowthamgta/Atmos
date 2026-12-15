@@ -3,9 +3,8 @@ import { AdaptiveCount, INSTANCE_FLOATS, ParticleSystem, ViewState, WindFrame } 
 import { PendingProgram } from './gl-program';
 
 /**
- * Each particle is an instanced ribbon of TAIL_SEGMENTS pieces: its head at the particle, its tail trailing back along the way it came. The
- * velocity is taken to change evenly from the earlier one (at the tail) to the current one (at the head), so the tail is the path that gives:
- * straight in a steady wind, a smooth curve through a turn. Its sides are softened over a pixel (no jagged edges).
+ * Each particle is an instanced liquid silk ribbon of TAIL_SEGMENTS pieces: a teardrop luminous head tapering along its curved path.
+ * Velocity bends smoothly from earlier (tail) to current (head), with a pearlescent glassy filament edge at 60 FPS in a single draw call.
  */
 const VERTEX = `#version 300 es
 uniform mat4 u_matrix;
@@ -18,42 +17,54 @@ in vec2 a_vel;            // screen velocity in px/s, y down (per instance)
 in float a_alpha;         // (per instance)
 in vec2 a_prev;           // the earlier screen velocity (per instance)
 out float v_alpha;
-out float v_side;         // distance from the middle of the line, in CSS pixels
+out float v_side;         // distance from centerline in CSS pixels
+out float v_half;         // local tapered half-width in CSS pixels
+out float v_lum;          // subtle fluid brightness modulation
 void main() {
   vec4 clip = u_matrix * vec4(a_pos, 0.0, 1.0);
   float t = a_corner.x;
-  // back along the path: the integral of a velocity going from a_vel (now) to a_prev (u_tail ago)
   vec2 along = -u_tail * (a_vel * t + (a_prev - a_vel) * (0.5 * t * t));
   vec2 d = mix(a_vel, a_prev, t);
   float speed = length(d);
   vec2 dir = speed > 0.001 ? d / speed : vec2(1.0, 0.0);
   vec2 perp = vec2(-dir.y, dir.x);
-  vec2 offsetPx = along + perp * u_half * a_corner.y;
+  // Liquid teardrop taper: gently rounded droplet near the head (t=0..0.18), silky thread toward the tail (t=1)
+  float taper = mix(1.0, 0.22, t) * (1.0 + 0.18 * smoothstep(0.32, 0.0, t));
+  float halfT = u_half * taper;
+  vec2 offsetPx = along + perp * halfT * a_corner.y;
   vec2 ndc = vec2(offsetPx.x / (u_css.x * 0.5), -offsetPx.y / (u_css.y * 0.5));
   gl_Position = clip + vec4(ndc * clip.w, 0.0, 0.0);
-  v_alpha = a_alpha * (1.0 - t);   // opaque head fading to a transparent tail
-  v_side = u_half * a_corner.y;
+  float tailFade = pow(1.0 - t, 1.35);
+  v_alpha = a_alpha * tailFade;
+  v_side = halfT * a_corner.y;
+  v_half = halfT;
+  v_lum = clamp(length(a_vel) / 85.0, 0.0, 1.0);
 }`;
 
 const FRAGMENT = `#version 300 es
 precision mediump float;
-uniform highp float u_half;   // the same precision as in the vertex shader (shared uniforms must match)
 in float v_alpha;
 in float v_side;
+in float v_half;
+in float v_lum;
 out vec4 outColor;
 void main() {
-  float edge = 1.0 - smoothstep(u_half - 1.2, u_half, abs(v_side));   // a soft edge a pixel wide
-  float a = v_alpha * edge;
-  outColor = vec4(vec3(1.0) * a, a);   // premultiplied white
+  float dist = abs(v_side);
+  float edge = 1.0 - smoothstep(max(0.05, v_half - 1.15), v_half, dist);
+  float core = smoothstep(v_half * 0.65, 0.0, dist);
+  float a = v_alpha * edge * (0.72 + 0.28 * core);
+  // Subtle crystal pearl tint: crisp sky-ice core over translucent outer aura
+  vec3 tint = mix(vec3(0.88, 0.96, 1.0), vec3(1.0), 0.5 + 0.35 * core + 0.15 * v_lum);
+  outColor = vec4(tint * a, a);
 }`;
 
-/** Pieces of each tail (enough for a smooth curve). */
-const TAIL_SEGMENTS = 6;
+/** Pieces of each tail (smooth liquid spline curvature). */
+const TAIL_SEGMENTS = 8;
 /** The ribbon's corners: (t, side) from the head (t = 0) to the tail (t = 1), as a triangle strip. */
 const RIBBON = new Float32Array(Array.from({ length: TAIL_SEGMENTS + 1 }, (_, k) => [k / TAIL_SEGMENTS, -1, k / TAIL_SEGMENTS, 1]).flat());
 
-const TAIL_SECONDS = 0.32; // the streak's length in seconds of travel (about 2.2 px per m/s of wind on screen)
-const LINE_WIDTH_CSS_PX = 1.4;
+const TAIL_SECONDS = 0.42; // longer fluid silk trails (curving gently across synoptic & mesoscale flows)
+const LINE_WIDTH_CSS_PX = 1.65;
 const MIN_COUNT = 2000;
 
 /** MapLibre custom layer animating wind as particle streaks over the map. */

@@ -206,10 +206,10 @@ export class ForecastMapController {
       el.className = 'forecast-pin';
       el.style.cssText =
         'position:relative;width:14px;height:14px;border-radius:50%;background:#0ea5e9;border:2px solid #fff;box-shadow:0 0 0 3px rgba(56,189,248,.45),0 2px 6px rgba(0,0,0,.6);pointer-events:none;';
-      // the value of the layer at the pin, in a bubble to its right (windy.com's picker)
+      // the value of the layer at the pin, in a translucent crystal glass pill to its right
       const label = document.createElement('span');
       label.style.cssText =
-        'position:absolute;left:20px;top:50%;transform:translateY(-50%);padding:2px 9px;border-radius:12px;background:rgba(26,33,46,.94);color:#fff;font:600 13px -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.6);font-variant-numeric:tabular-nums;';
+        'position:absolute;left:20px;top:50%;transform:translateY(-50%);padding:3px 11px;border-radius:14px;background:rgba(12,20,34,.42);backdrop-filter:blur(8px) saturate(1.3);-webkit-backdrop-filter:blur(8px) saturate(1.3);border:1px solid rgba(255,255,255,.38);color:#fff;font:600 13px -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;white-space:nowrap;box-shadow:inset 1px 1px 0 rgba(255,255,255,.5),0 6px 18px rgba(0,0,0,.36);text-shadow:0 1px 2px rgba(0,0,0,.6);font-variant-numeric:tabular-nums;';
       el.appendChild(label);
       this.pinLabel = label;
       this.marker = new (maplibre().Marker)({ element: el }).setLngLat([sel.lon, sel.lat]).addTo(this.map);
@@ -320,7 +320,7 @@ export class ForecastMapController {
     const key = `${manifest.model}/${manifest.run}/${steps.join(',')}`;
     if (key === this.prefetchedFor) return;
     this.prefetchedFor = key;
-    const priorityOrder = ['feels', 'dew', 'u10', 'v10', 'gust', 'rh', 'precip', 'raintot', 'cape', 'msl', 'tcwv', 'vis', 'li', 'cin', 'tmin24', 'tmax24'];
+    const priorityOrder = ['u10', 'v10', 't2', 'precip', 'cape', 'feels', 'raintot', 'dew', 'gust', 'rh', 'msl', 'tcwv', 'vis', 'li', 'cin', 'tmin24', 'tmax24'];
     const allVars = [...new Set(FORECAST_LAYERS.filter(l => (l.id !== 'extreme' || manifest.vars['extreme'])).flatMap(l => (l.varId2 ? [l.varId, l.varId2] : [l.varId])))]
       .filter(v => manifest.vars[v]);
     allVars.sort((a, b) => {
@@ -336,7 +336,7 @@ export class ForecastMapController {
     const prefix = `${manifest.model}/${manifest.run}`;
     const next = (i: number): void => {
       if (i >= allVars.length || this.prefetchedFor !== key) return;
-      const batch = allVars.slice(i, i + 2);
+      const batch = allVars.slice(i, i + 3);
       idle(() => {
         Promise.all(batch.flatMap(v => steps.map(h =>
           this.loader.get(v, h, 'low').then(bitmap => {
@@ -344,10 +344,10 @@ export class ForecastMapController {
               this.layer.preuploadFrame({ key: `${prefix}/${v}/${h}`, bitmap, grid: stepGrid(manifest, h) });
             }
           }).catch(() => undefined)
-        ))).finally(() => next(i + 2));
+        ))).finally(() => next(i + 3));
       });
     };
-    setTimeout(() => next(0), 1200); // start after the first view, terrain, and wind settle so initial paint is uncontended
+    setTimeout(() => next(0), 450); // start right after first picture settles so quick-dock layers switch instantaneously
   }
   private prefetchedFor = '';
 

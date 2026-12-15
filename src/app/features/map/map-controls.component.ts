@@ -44,13 +44,14 @@ import { ModelPillComponent } from '../models/model-pill.component';
     .zoom {
       display: flex;
       flex-direction: column;
-      padding: 2px;
-      border-radius: calc(var(--hit) / 2);
+      padding: 3px;
+      border-radius: calc(var(--hit) / 2 + 2px);
       background: var(--liquid-bg);
       backdrop-filter: var(--liquid-blur);
       -webkit-backdrop-filter: var(--liquid-blur);
       border: 1px solid var(--liquid-border);
       box-shadow: var(--liquid-specular), var(--liquid-shadow);
+      contain: layout style;
     }
     .zoom button {
       display: grid;
@@ -61,10 +62,11 @@ import { ModelPillComponent } from '../models/model-pill.component';
       border-radius: 50%;
       background: transparent;
       color: var(--text-primary);
+      text-shadow: var(--text-halo);
       cursor: pointer;
       transition: transform 0.18s var(--spring), background var(--t-fast);
     }
-    .zoom button:hover { background: var(--surface-3); }
+    .zoom button:hover { background: var(--liquid-pill-hover); transform: scale(1.06); }
     .zoom button:active { transform: scale(0.9); }
     .sep {
       height: 1px;

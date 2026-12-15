@@ -271,20 +271,22 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
 
     .searchbox { position: relative; flex: none; pointer-events: auto; }
     .search {
-      display: flex; align-items: center; gap: var(--sp-2); height: var(--hit); padding: 0 4px 0 13px;
+      display: flex; align-items: center; gap: var(--sp-2); height: var(--hit); padding: 0 4px 0 14px;
       border-radius: calc(var(--hit) / 2);
       background: var(--liquid-bg);
       backdrop-filter: var(--liquid-blur);
       -webkit-backdrop-filter: var(--liquid-blur);
       border: 1px solid var(--liquid-border);
       box-shadow: var(--liquid-specular), var(--liquid-shadow);
-      color: var(--text-secondary);
+      color: var(--text-primary);
+      text-shadow: var(--text-halo);
       flex: none;
+      contain: layout style;
       transition: border-color var(--t-fast), box-shadow var(--t-fast);
     }
     .search.open { border-radius: 18px 18px 0 0; }
-    .input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: var(--fs-xl); font-weight: var(--fw-normal); text-overflow: ellipsis; }
-    .input::placeholder { color: var(--text-muted); }
+    .input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: var(--fs-xl); font-weight: var(--fw-normal); text-overflow: ellipsis; text-shadow: var(--text-halo); }
+    .input::placeholder { color: var(--text-secondary); }
     .search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-soft), var(--liquid-specular), var(--liquid-shadow); }
     .home {
       display: grid; place-items: center; width: calc(var(--hit) - 6px); height: calc(var(--hit) - 6px);
@@ -296,8 +298,8 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
 
     .results {
       position: absolute; top: 100%; left: 0; right: 0; z-index: 5; list-style: none; margin: 0; padding: var(--sp-1) 0 6px;
-      border-radius: 0 0 16px 16px; background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
-      border: 1px solid var(--liquid-border); border-top: 0; box-shadow: var(--liquid-shadow); max-height: 55dvh; overflow-y: auto;
+      border-radius: 0 0 18px 18px; background: var(--liquid-sheet-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); border-top: 0; box-shadow: var(--liquid-specular), var(--liquid-shadow); max-height: 55dvh; overflow-y: auto;
     }
     .results li { display: flex; flex-direction: column; gap: 0; padding: 8px var(--sp-4); min-height: var(--hit); justify-content: center; cursor: pointer; }
     .results li strong { font-size: var(--fs-l); font-weight: var(--fw-strong); }
@@ -307,14 +309,15 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
 
     .card {
       padding: 12px 14px 8px;
-      border-radius: 22px;
-      background: var(--liquid-bg);
+      border-radius: 24px;
+      background: var(--liquid-sheet-bg);
       backdrop-filter: var(--liquid-blur);
       -webkit-backdrop-filter: var(--liquid-blur);
       border: 1px solid var(--liquid-border);
       box-shadow: var(--liquid-specular), var(--liquid-shadow);
       overflow-y: auto;
       min-height: 0;
+      contain: layout style;
       animation: sheet-in var(--t-med) both;
       pointer-events: auto;
     }

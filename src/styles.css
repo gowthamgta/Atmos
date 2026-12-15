@@ -29,18 +29,20 @@
   --surface-solid: #1e2738;
   --scrim: rgba(8, 12, 20, 0.56);
 
-  /* Lightweight Refractive Liquid Glass Chrome (only transform/opacity animated to keep 60 FPS) */
-  --liquid-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 50%, rgba(255, 255, 255, 0.09) 100%), rgba(14, 21, 35, 0.56);
-  --liquid-bg-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.08) 55%, rgba(255, 255, 255, 0.14) 100%), rgba(20, 30, 48, 0.66);
-  --liquid-pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%);
-  --liquid-pill-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.08) 100%);
-  --liquid-active: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
-  --liquid-active-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.45), 0 4px 16px rgba(37, 99, 235, 0.45);
-  --liquid-border: rgba(255, 255, 255, 0.26);
-  --liquid-border-soft: rgba(255, 255, 255, 0.14);
-  --liquid-specular: inset 0 1.5px 0 rgba(255, 255, 255, 0.36), inset 1px 0 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.22);
-  --liquid-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.42), 0 3px 8px rgba(0, 0, 0, 0.24);
-  --liquid-blur: blur(20px) saturate(1.75);
+  /* Crystal Optical Liquid Glass Chrome (background-adaptive refraction with 60 FPS GPU-light blur) */
+  --liquid-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.22) 0%, var(--glass-tint, rgba(255, 255, 255, 0.06)) 50%, rgba(255, 255, 255, 0.14) 100%), rgba(12, 20, 32, 0.22);
+  --liquid-sheet-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.18) 0%, var(--glass-tint, rgba(255, 255, 255, 0.06)) 48%, rgba(255, 255, 255, 0.12) 100%), rgba(10, 17, 29, 0.56);
+  --liquid-bg-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.30) 0%, var(--glass-tint, rgba(255, 255, 255, 0.10)) 52%, rgba(255, 255, 255, 0.20) 100%), rgba(16, 26, 42, 0.34);
+  --liquid-pill-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.18) 0%, var(--glass-tint, rgba(255, 255, 255, 0.04)) 55%, rgba(255, 255, 255, 0.11) 100%);
+  --liquid-pill-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.28) 0%, var(--glass-tint, rgba(255, 255, 255, 0.08)) 55%, rgba(255, 255, 255, 0.18) 100%);
+  --liquid-active: linear-gradient(155deg, rgba(255, 255, 255, 0.34) 0%, var(--glass-active, rgba(37, 99, 235, 0.56)) 46%, var(--glass-active, rgba(37, 99, 235, 0.72)) 100%), rgba(15, 23, 42, 0.36);
+  --liquid-active-shadow: inset 1px 1.5px 1px rgba(255, 255, 255, 0.72), inset -1px -1px 1px rgba(255, 255, 255, 0.34), 0 4px 18px var(--glass-glow, rgba(56, 189, 248, 0.42));
+  --liquid-border: rgba(255, 255, 255, 0.36);
+  --liquid-border-soft: rgba(255, 255, 255, 0.24);
+  --liquid-specular: inset 1.25px 1.5px 1px rgba(255, 255, 255, 0.64), inset -1px -1.25px 1px rgba(255, 255, 255, 0.28), inset 0 8px 18px -8px rgba(255, 255, 255, 0.22), inset 0 -10px 18px -10px rgba(0, 0, 0, 0.26);
+  --liquid-orb: radial-gradient(circle at 32% 28%, #ffffff 0%, rgba(235, 246, 255, 0.92) 55%, rgba(190, 224, 248, 0.72) 100%);
+  --liquid-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.38), 0 2px 8px rgba(0, 0, 0, 0.18);
+  --liquid-blur: blur(9px) saturate(1.38);
   --spring: cubic-bezier(0.34, 1.45, 0.64, 1);
 
   /* Lines */
@@ -165,16 +167,18 @@
   --surface-3: rgba(15, 23, 42, 0.06);
   --surface-4: rgba(15, 23, 42, 0.12);
   --surface-solid: #ffffff;
-  --liquid-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.78) 0%, rgba(238, 245, 255, 0.54) 55%, rgba(255, 255, 255, 0.70) 100%);
-  --liquid-bg-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.90) 0%, rgba(244, 249, 255, 0.74) 100%);
-  --liquid-pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.28) 100%);
-  --liquid-pill-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.80) 0%, rgba(255, 255, 255, 0.45) 100%);
-  --liquid-active: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
-  --liquid-active-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.55), 0 4px 16px rgba(37, 99, 235, 0.34);
-  --liquid-border: rgba(255, 255, 255, 0.75);
-  --liquid-border-soft: rgba(15, 23, 42, 0.10);
-  --liquid-specular: inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 1px 0 0 rgba(255, 255, 255, 0.72), inset 0 -1px 0 rgba(15, 23, 42, 0.08);
-  --liquid-shadow: 0 12px 32px -6px rgba(15, 30, 50, 0.22), 0 3px 8px rgba(15, 30, 50, 0.10);
+  --liquid-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.80) 0%, var(--glass-tint, rgba(236, 245, 255, 0.42)) 52%, rgba(255, 255, 255, 0.68) 100%), rgba(240, 247, 255, 0.46);
+  --liquid-sheet-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.84) 0%, rgba(240, 247, 255, 0.64) 55%, rgba(255, 255, 255, 0.76) 100%);
+  --liquid-bg-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.92) 0%, var(--glass-tint, rgba(244, 249, 255, 0.56)) 52%, rgba(255, 255, 255, 0.82) 100%);
+  --liquid-pill-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.64) 0%, var(--glass-tint, rgba(255, 255, 255, 0.26)) 55%, rgba(255, 255, 255, 0.48) 100%);
+  --liquid-pill-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.86) 0%, var(--glass-tint, rgba(255, 255, 255, 0.42)) 55%, rgba(255, 255, 255, 0.68) 100%);
+  --liquid-active: linear-gradient(155deg, rgba(255, 255, 255, 0.30) 0%, var(--glass-active, rgba(37, 99, 235, 0.76)) 52%, rgba(15, 30, 60, 0.32) 100%), rgba(15, 23, 42, 0.46);
+  --liquid-active-shadow: inset 1px 1.5px 1px rgba(255, 255, 255, 0.78), inset -1px -1px 1px rgba(255, 255, 255, 0.32), 0 4px 16px var(--glass-glow, rgba(37, 99, 235, 0.34));
+  --liquid-border: rgba(255, 255, 255, 0.84);
+  --liquid-border-soft: rgba(255, 255, 255, 0.58);
+  --liquid-specular: inset 1.25px 1.5px 1px rgba(255, 255, 255, 0.96), inset -1px -1.25px 1px rgba(255, 255, 255, 0.66), inset 0 8px 18px -8px rgba(255, 255, 255, 0.56), inset 0 -10px 18px -10px rgba(15, 30, 50, 0.10);
+  --liquid-orb: radial-gradient(circle at 32% 28%, #ffffff 0%, #f1f5f9 62%, #cbd5e1 100%);
+  --liquid-shadow: 0 10px 28px -6px rgba(15, 30, 50, 0.20), 0 2px 8px rgba(15, 30, 50, 0.10);
   --scrim: rgba(15, 30, 50, 0.38);
   --line: rgba(15, 40, 70, 0.14);
   --line-strong: rgba(15, 40, 70, 0.28);
@@ -210,7 +214,7 @@
   --s-grid: rgba(15, 40, 70, 0.12);
   --shadow-1: 0 1px 2px rgba(20, 40, 70, 0.14);
   --shadow-2: 0 4px 18px rgba(20, 40, 70, 0.22);
-  --text-halo: none;
+  --text-halo: 0 1px 2px rgba(255, 255, 255, 0.42);
 }
 
 /* On a phone the meteogram spans the screen, so everything that sits above the bars sits above it too; wider, it leaves the right-hand column alone */
@@ -286,7 +290,7 @@ button {
   border-radius: 4px;
 }
 
-/* Panels: liquid frosted glass with specular top rim */
+/* Panels: optical liquid glass with convex bevel rim & layout isolation */
 .glass-panel,
 .glass-panel-solid {
   background: var(--liquid-bg);
@@ -295,12 +299,13 @@ button {
   border: 1px solid var(--liquid-border);
   border-radius: var(--radius-l);
   box-shadow: var(--liquid-specular), var(--liquid-shadow);
+  contain: layout style;
 }
 .glass-panel-solid {
-  background: var(--surface-2);
+  background: var(--liquid-sheet-bg);
 }
 
-/* Shared control look */
+/* Shared control look: convex lens orb */
 .btn-icon {
   display: inline-grid;
   place-items: center;
@@ -308,10 +313,11 @@ button {
   height: var(--hit);
   flex: none;
   border-radius: 50%;
-  border: 1px solid var(--liquid-border);
+  border: 1px solid var(--liquid-border-soft);
   background: var(--liquid-pill-bg);
   box-shadow: var(--liquid-specular);
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  text-shadow: var(--text-halo);
   cursor: pointer;
   transition: transform 0.24s var(--spring), background var(--t-fast), color var(--t-fast), box-shadow var(--t-fast);
 }
@@ -359,33 +365,37 @@ button {
   transform: scale(0.93);
 }
 
-/* Switch: the "pressure" and "particles animation" toggles */
+/* Switch: liquid capsule + pearl lens sphere (inspired by Light/Dark pill switch) */
 .switch {
   position: relative;
-  width: 34px;
-  height: 18px;
+  width: 44px;
+  height: 24px;
   flex: none;
-  border-radius: 9px;
-  background: var(--surface-4);
-  transition: background var(--t-fast);
+  border-radius: 12px;
+  border: 1px solid var(--liquid-border-soft);
+  background: var(--liquid-pill-bg);
+  box-shadow: var(--liquid-specular);
+  transition: background var(--t-fast), border-color var(--t-fast);
 }
 .switch::after {
   content: '';
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: var(--shadow-1);
-  transition: transform var(--t-fast);
+  background: var(--liquid-orb);
+  box-shadow: inset 0 1px 0 #fff, 0 2px 5px rgba(0, 0, 0, 0.35);
+  transition: transform 0.24s var(--spring);
 }
 .switch.on {
-  background: var(--accent);
+  background: var(--liquid-active);
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: var(--liquid-active-shadow);
 }
 .switch.on::after {
-  transform: translateX(16px);
+  transform: translateX(20px);
 }
 
 /* Segmented control: liquid pill group */

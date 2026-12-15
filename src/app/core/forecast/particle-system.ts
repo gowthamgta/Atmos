@@ -42,7 +42,7 @@ export const INSTANCE_FLOATS = 7;
  * The earlier velocity a particle's tail bends towards: its velocity smoothed over this long (s), so the tail follows the path it has come
  * along through a turn instead of sticking out straight (the owner, 2 Nov 2026: "smooth edges while curving or turning").
  */
-export const TRAIL_MEMORY_S = 0.2;
+export const TRAIL_MEMORY_S = 0.28;
 
 /**
  * How long a particle lives (s). Long enough that the eye follows each one along the flow: short lives (1.6-3.6 s before) made the whole
@@ -50,9 +50,9 @@ export const TRAIL_MEMORY_S = 0.2;
  */
 export const MIN_LIFE_S = 3.5;
 export const MAX_LIFE_S = 7.5;
-/** Fade in and out (s), so a particle eases into and out of view. */
-const FADE_IN_S = 0.6;
-const FADE_OUT_S = 1;
+/** Fade in and out (s), so a particle dissolves softly like a fluid droplet into and out of view. */
+const FADE_IN_S = 0.75;
+const FADE_OUT_S = 1.15;
 const SPAWN_MARGIN = 0.05; // fraction of the view added around it so particles are already moving at the edge
 
 /** The screen speed (px/s) of a particle in a wind of `ms` m/s at a map zoom: in proportion up to SPEED_KNEE_MS, gentler beyond. */

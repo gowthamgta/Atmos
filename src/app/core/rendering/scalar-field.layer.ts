@@ -440,6 +440,8 @@ export class ScalarFieldLayer implements CustomLayerInterface {
   private relief = 0;
   private lite = false;
   private visible = false;
+  private revealStartMs = 0;
+  private static readonly REVEAL_MS = 140;
 
   /** Static grid geometry; call before the first frame. */
   setGrid(grid: ForecastGrid): void {
@@ -450,10 +452,14 @@ export class ScalarFieldLayer implements CustomLayerInterface {
 
   /** Show a variable (or hide with null). `enc` / `enc2` are the manifest's encoding ranges of its one or two variables. */
   setLayer(def: ForecastLayerDef | null, enc?: [number, number], enc2?: [number, number]): void {
+    const wasVisible = this.visible;
     this.def = def;
     if (enc) this.enc = enc;
     this.enc2 = enc2 ?? this.enc;
     this.visible = def !== null;
+    if (!wasVisible && this.visible) {
+      this.revealStartMs = performance.now();
+    }
     this.map?.triggerRepaint();
   }
 
@@ -641,7 +647,18 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     unit('u_demSmooth', 7, terrainOn);
     gl.uniform1i(u['u_magnitude'], magnitude ? 1 : 0);
     gl.uniform1f(u['u_mix'], this.mix);
-    gl.uniform1f(u['u_opacity'], def.opacity);
+    let opacity = def.opacity;
+    if (this.revealStartMs > 0) {
+      const elapsed = performance.now() - this.revealStartMs;
+      if (elapsed < ScalarFieldLayer.REVEAL_MS) {
+        const k = Math.max(0, Math.min(1, elapsed / ScalarFieldLayer.REVEAL_MS));
+        opacity *= k * k * (3 - 2 * k);
+        this.map?.triggerRepaint();
+      } else {
+        this.revealStartMs = 0;
+      }
+    }
+    gl.uniform1f(u['u_opacity'], opacity);
     gl.uniform2f(u['u_enc'], this.enc[0], this.enc[1]);
     gl.uniform2f(u['u_enc2'], this.enc2[0], this.enc2[1]);
     gl.uniform2f(u['u_disp'], def.min, def.max);

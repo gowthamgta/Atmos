@@ -80,9 +80,10 @@ const TICKS = [20, 30, 40, 50, 60].map(dbz => ({ label: String(dbz), pos: (((dbz
     .bar {
       position: fixed; left: 0; right: 0; bottom: var(--legend-h); height: var(--timeline-h); z-index: 900; display: flex; align-items: stretch;
       background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
-      border-top: 1px solid var(--liquid-border);
+      border-top: 1px solid var(--liquid-border); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.42), 0 -4px 20px rgba(0, 0, 0, 0.22);
+      contain: layout style;
     }
-    .play { flex: none; width: 54px; border: 0; background: transparent; color: var(--accent-strong); cursor: pointer; display: grid; place-items: center; transition: transform var(--t-fast), color var(--t-fast); }
+    .play { flex: none; width: 54px; border: 0; background: transparent; color: var(--text-primary); text-shadow: var(--text-halo); cursor: pointer; display: grid; place-items: center; transition: transform 0.2s var(--spring), color var(--t-fast); }
     .play:hover:not(:disabled) { color: var(--text-primary); transform: scale(1.08); }
     .play:disabled { opacity: 0.5; cursor: progress; }
     .track { position: relative; flex: 1; min-width: 0; container-type: inline-size; }
@@ -96,8 +97,8 @@ const TICKS = [20, 30, 40, 50, 60].map(dbz => ({ label: String(dbz), pos: (((dbz
     .notch.now .lbl { bottom: auto; top: 4px; left: 6px; transform: none; font-weight: var(--fw-strong); color: var(--text-primary); }
     @container (max-width: 560px) { .notch.odd:not(.now) .lbl { display: none; } }
     @container (max-width: 330px) { .notch.third:not(.now) .lbl { display: none; } }
-    .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; z-index: 2; }
-    .playhead .tip { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding: 4px 12px 3px; border-radius: 9px 9px 0 0; background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: 0 0 4px rgba(0, 0, 0, 0.6); pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
+    .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(255, 255, 255, 0.9); box-shadow: 0 0 8px var(--glass-glow, rgba(96, 165, 250, 0.6)); pointer-events: none; z-index: 2; }
+    .playhead .tip { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); padding: 4px 13px; border-radius: 14px; background: var(--liquid-active); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur); border: 1px solid rgba(255, 255, 255, 0.56); color: var(--on-accent); font-size: 15px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: var(--liquid-active-shadow); pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
     .playhead .tip:active { cursor: grabbing; }
     input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; touch-action: none; z-index: 3; }
     .track:has(input:focus-visible) { outline: 2px solid var(--accent-strong); outline-offset: -2px; }

@@ -78,15 +78,16 @@ const RAIL: readonly RailItem[] = [
     .dock {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      padding: 4px;
-      border-radius: calc(var(--hit) / 2 + 4px);
+      gap: 6px;
+      padding: 5px;
+      border-radius: calc(var(--hit) / 2 + 5px);
       background: var(--liquid-bg);
       backdrop-filter: var(--liquid-blur);
       -webkit-backdrop-filter: var(--liquid-blur);
       border: 1px solid var(--liquid-border);
       box-shadow: var(--liquid-specular), var(--liquid-shadow);
       pointer-events: auto;
+      contain: layout style;
     }
     .alt-wrap {
       pointer-events: auto;
@@ -102,7 +103,8 @@ const RAIL: readonly RailItem[] = [
       border: 0;
       border-radius: 50%;
       background: transparent;
-      color: var(--text-secondary);
+      color: var(--text-primary);
+      text-shadow: var(--text-halo);
       cursor: pointer;
       transition: transform 0.2s var(--spring), background var(--t-fast), color var(--t-fast);
     }
@@ -112,18 +114,22 @@ const RAIL: readonly RailItem[] = [
       width: 100%;
       height: 100%;
       border-radius: 50%;
+      border: 1px solid var(--liquid-border-soft);
+      background: var(--liquid-pill-bg);
+      box-shadow: var(--liquid-specular);
       transition: transform 0.2s var(--spring), background var(--t-fast), color var(--t-fast), box-shadow var(--t-fast);
     }
     .chip-txt { display: none; }
-    .item:hover:not(:disabled) {
+    .item:hover:not(:disabled) .dot {
       background: var(--liquid-pill-hover);
-      color: var(--text-primary);
+      transform: scale(1.06);
     }
     .item:active:not(:disabled) .dot {
       transform: scale(0.88);
     }
     .item.active .dot {
       background: var(--liquid-active);
+      border-color: rgba(255, 255, 255, 0.56);
       color: var(--on-accent);
       box-shadow: var(--liquid-active-shadow);
     }
@@ -163,8 +169,9 @@ const RAIL: readonly RailItem[] = [
       box-shadow: var(--liquid-active-shadow);
     }
 
+    .dot { border-color: transparent; }
     @media (max-width: 700px) {
-      /* On mobile: horizontal readable liquid pill ribbon under the search bar so the coastline & map are completely clear */
+      /* On mobile: horizontal readable crystal liquid pill ribbon under the search bar so the coastline & map stay clear */
       .rail {
         top: calc(env(safe-area-inset-top, 0px) + var(--gutter) + var(--hit) + 6px);
         left: var(--gutter);
@@ -176,7 +183,7 @@ const RAIL: readonly RailItem[] = [
         flex: 1;
         min-width: 0;
         flex-direction: row;
-        gap: 6px;
+        gap: 5px;
         padding: 3px;
         border-radius: 22px;
         overflow-x: auto;
@@ -187,13 +194,15 @@ const RAIL: readonly RailItem[] = [
         flex: none;
         width: auto;
         height: 34px;
-        padding: 0 11px 0 9px;
-        gap: 5px;
+        padding: 0 12px 0 10px;
+        gap: 6px;
         border-radius: 17px;
+        border: 1px solid transparent;
       }
       .dot {
         width: auto;
         height: auto;
+        border: 0 !important;
         background: transparent !important;
         box-shadow: none !important;
       }
@@ -205,6 +214,7 @@ const RAIL: readonly RailItem[] = [
       }
       .item.active {
         background: var(--liquid-active);
+        border-color: rgba(255, 255, 255, 0.5);
         color: var(--on-accent);
         box-shadow: var(--liquid-active-shadow);
       }

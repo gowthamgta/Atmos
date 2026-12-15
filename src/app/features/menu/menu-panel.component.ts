@@ -155,9 +155,13 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
 
               <section aria-labelledby="h-look">
                 <h3 id="h-look">Look</h3>
-                <div class="seg wide" role="group" aria-label="Theme">
-                  <button type="button" [class.on]="theme.theme() === 'dark'" [attr.aria-pressed]="theme.theme() === 'dark'" (click)="theme.theme.set('dark')">Dark</button>
-                  <button type="button" [class.on]="theme.theme() === 'light'" [attr.aria-pressed]="theme.theme() === 'light'" (click)="theme.theme.set('light')">Light</button>
+                <div class="seg wide theme-seg" role="group" aria-label="Theme">
+                  <button type="button" [class.on]="theme.theme() === 'dark'" [attr.aria-pressed]="theme.theme() === 'dark'" (click)="theme.theme.set('dark')">
+                    <span class="theme-orb" aria-hidden="true"><app-icon name="moon" [size]="14" /></span>Dark Mode
+                  </button>
+                  <button type="button" [class.on]="theme.theme() === 'light'" [attr.aria-pressed]="theme.theme() === 'light'" (click)="theme.theme.set('light')">
+                    <span class="theme-orb" aria-hidden="true"><app-icon name="sun" [size]="14" /></span>Light Mode
+                  </button>
                 </div>
               </section>
 
@@ -211,10 +215,13 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
     .panel {
       position: fixed; z-index: var(--z-panel); top: calc(env(safe-area-inset-top, 0px) + var(--gutter) + var(--hit) + 8px); right: var(--gutter); width: min(400px, calc(100vw - 2 * var(--gutter)));
       max-height: calc(100dvh - var(--gutter) - var(--hit) - 8px - var(--stack-h) - 10px); display: flex; flex-direction: column;
-      background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
-      border: 1px solid var(--liquid-border); border-radius: 24px; box-shadow: var(--liquid-specular), var(--liquid-shadow);
-      color: var(--text-primary); animation: sheet-in var(--t-med) both;
+      background: var(--liquid-sheet-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      border: 1px solid var(--liquid-border); border-radius: 26px; box-shadow: var(--liquid-specular), var(--liquid-shadow);
+      color: var(--text-primary); contain: layout style; animation: sheet-in var(--t-med) both;
     }
+    .theme-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+    .theme-orb { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--liquid-pill-bg); box-shadow: var(--liquid-specular); }
+    .theme-seg button.on .theme-orb { background: var(--liquid-orb); color: #0f172a; box-shadow: 0 2px 6px rgba(0,0,0,0.28); }
     .head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3); }
     .tabs { flex: 1; }
     .tabs button { flex: 1; }
