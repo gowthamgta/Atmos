@@ -28,7 +28,10 @@ const CREDITS: readonly Credit[] = [
       <div class="backdrop" (click)="panels.close('about')" aria-hidden="true"></div>
       <section class="card" role="dialog" aria-label="About Kralveth Weather">
         <header>
-          <strong>About Kralveth Weather</strong>
+          <span class="title-row">
+            <img src="icon.svg" alt="" width="22" height="22" class="brand-badge" />
+            <strong>About Kralveth Weather</strong>
+          </span>
           <button type="button" class="btn-icon" (click)="panels.close('about')" aria-label="Close" title="Close (Esc)"><app-icon name="close" [size]="16" /></button>
         </header>
         <div class="scroll">
@@ -66,6 +69,8 @@ const CREDITS: readonly Credit[] = [
       animation: sheet-in var(--t-med) both;
     }
     header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 6px 16px; }
+    .title-row { display: inline-flex; align-items: center; gap: 8px; }
+    .brand-badge { border-radius: 6px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16); }
     header strong { font-size: 15px; }
     .scroll { overflow-y: auto; padding: 0 16px 16px; }
     p { margin: 4px 0 14px; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }

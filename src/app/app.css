@@ -33,11 +33,26 @@
 .mark {
   display: inline-grid;
   place-items: center;
-  color: var(--accent-strong);
+}
+
+.k-emblem {
+  display: block;
+}
+
+.k-emblem .k-fill {
+  fill: var(--text-primary);
+}
+
+.k-emblem .k-contours {
+  stroke: var(--surface-1);
 }
 
 .brand-accent {
-  color: var(--accent-strong);
+  color: #0891b2;
+}
+
+:host-context([data-theme='dark']) .brand-accent {
+  color: #22d3ee;
 }
 
 .menu-btn {

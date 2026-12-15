@@ -1,6 +1,6 @@
 /** Inner SVG markup (24x24 grid, 1.85 px stroke) of every icon in the interface. Drawn here so no icon font or emoji is needed. */
 export const ICONS = {
-  logo: '<circle cx="12" cy="12" r="3.5"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/>',
+  logo: '<path d="M5 4v16M5 13l9-9M8.5 10.5 16.5 20"/><path d="M3 16.2c4.2 1.1 7.6-2 11.2-4.6 2.6-1.8 5-2 6.8-.9"/>',
   layers: '<path d="m12 3 9 4.8-9 4.8-9-4.8L12 3Z"/><path d="m3 12.2 9 4.8 9-4.8"/><path d="m3 16.6 9 4.8 9-4.8"/>',
   altitude: '<path d="M5 18.5h14M7 13.5h10M9 8.5h6"/><path d="M12 3 9.2 5.8h5.6L12 3Z" fill="currentColor" stroke="none"/>',
   thermometer: '<path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0Z"/><circle cx="12" cy="16.5" r="1.2" fill="currentColor" stroke="none"/>',
