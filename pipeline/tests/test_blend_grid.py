@@ -20,6 +20,9 @@ def test_lead_time_weights_and_normalization():
     w120 = blend.lead_time_weights(120)
     assert w120["aifs"] > w0["aifs"]  # AI model weight grows with lead time
 
+    w240 = blend.lead_time_weights(240)
+    assert w240["aifs"] > w120["aifs"] and w240["gfs"] > w120["gfs"]
+
     norm = blend.normalized_weights(["ecmwf_ifs", "aifs"], 24)
     assert pytest.approx(sum(norm.values()), 1e-5) == 1.0
 
@@ -28,11 +31,30 @@ def test_lead_time_weights_and_normalization():
     assert norm_single == {"ecmwf_ifs": 1.0}
 
 
-def test_regrid_to_fine_shape_and_linear_invariance():
+def test_regrid_to_fine_shape_and_nan_safety():
     coarse = np.full((73, 117), 25.0, dtype=np.float32)
-    fine = blend.regrid_to_fine(coarse, 181, 291)
-    assert fine.shape == (181, 291)
+    fine = blend.regrid_to_fine(coarse, blend.BLEND_NY, blend.BLEND_NX)
+    assert fine.shape == (blend.BLEND_NY, blend.BLEND_NX)
     assert np.allclose(fine, 25.0, atol=1e-4)
+
+    # Single NaN cell must NOT poison surrounding valid cells via spline prefiltering
+    coarse[36, 58] = np.nan
+    fine_nan = blend.regrid_to_fine(coarse, blend.BLEND_NY, blend.BLEND_NX)
+    assert np.isnan(fine_nan[fine_nan.shape[0] // 2, fine_nan.shape[1] // 2])
+    assert np.isfinite(fine_nan[0, 0]) and pytest.approx(fine_nan[0, 0], 1e-3) == 25.0
+
+
+def test_blend_axis_extended_240h():
+    from datetime import timedelta
+    ref = datetime(2026, 12, 15, 0, tzinfo=timezone.utc)
+    ifs = blend.Component("ecmwf_ifs", "20261215T00Z", ref, "", {ref + timedelta(hours=h): h for h in range(0, 145, 3)}, {"t2m": {}}, {})
+    aifs = blend.Component("aifs", "20261215T00Z", ref, "", {ref + timedelta(hours=h): h for h in range(0, 241, 6)}, {"t2m": {}}, {})
+    got_ref, axis = blend.blend_axis([ifs, aifs])
+    assert got_ref == ref
+    hours = [int((t - ref).total_seconds() // 3600) for t in axis]
+    assert hours[0] == 0 and hours[-1] == 240
+    assert 72 in hours and 78 in hours and 240 in hours
+    assert len(hours) == 53  # 0..72@3h (25) + 78..240@6h (28)
 
 
 def test_gaussian_blur_handles_nans():
@@ -146,8 +168,9 @@ def test_blend_end_to_end_build(tmp_path, monkeypatch):
     assert os.path.exists(os.path.join(run_dir, "manifest.json"))
     with open(os.path.join(run_dir, "manifest.json"), "r", encoding="utf-8") as f:
         manifest = json.load(f)
-    assert manifest["grid"]["nx"] in (C.IFS_NX, 2900, 2901)
-    assert manifest["grid"]["ny"] in (C.IFS_NY, 1800, 1801)
+    assert manifest["grid"]["step"] == C.BLEND_STEP_DEG
+    assert manifest["grid"]["nx"] == C.BLEND_NX
+    assert manifest["grid"]["ny"] == C.BLEND_NY
 
     # Check that blended t2m PNG is written and decodes to a valid value between 25 and 32 °C
     t2m_png_path = os.path.join(run_dir, "t2m", "000.png")

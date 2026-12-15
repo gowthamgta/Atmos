@@ -26,6 +26,11 @@ IFS_DOMAIN = "box-2-20N-70-99E"
 IFS_NY = round((IFS_LAT_MAX - IFS_LAT_MIN) / STEP_DEG) + 1
 IFS_NX = round((IFS_LON_MAX - IFS_LON_MIN) / STEP_DEG) + 1
 
+# Kralveth Blend 5 km (0.05 deg exact /2 subdivision of the 0.1 deg lattice) on the South India box
+BLEND_STEP_DEG = 0.05
+BLEND_NY = round((IFS_LAT_MAX - IFS_LAT_MIN) / BLEND_STEP_DEG) + 1
+BLEND_NX = round((IFS_LON_MAX - IFS_LON_MIN) / BLEND_STEP_DEG) + 1
+
 # Each model module (fetch_ifs.py) declares its own MODEL_ID, RUN_HOURS, STEP_HOURS and rain semantics.
 
 

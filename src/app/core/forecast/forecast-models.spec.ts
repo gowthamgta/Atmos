@@ -14,7 +14,7 @@ describe('forecast model registry', () => {
 
   it('lists the South India pipeline models by their folder id, with blend as the default', () => {
     expect(forecastModelById(DEFAULT_MODEL_ID).id).toBe('blend');
-    expect(forecastModelById(DEFAULT_MODEL_ID).reachHours).toBe(120);
+    expect(forecastModelById(DEFAULT_MODEL_ID).reachHours).toBe(240);
     expect(FORECAST_MODELS.map(m => m.id)).toEqual(['blend', 'ecmwf_ifs', 'ukmo', 'gfs', 'aifs']);
   });
 

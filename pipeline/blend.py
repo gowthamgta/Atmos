@@ -35,20 +35,28 @@ FULL_KM = 100.0
 FADE_KM = 200.0
 CORRECTED = ("temp", "rh")
 
+BLENDED_DOMAIN = C.IFS_DOMAIN
+BLEND_STEP_DEG = C.BLEND_STEP_DEG
+BLEND_NY = C.BLEND_NY
+BLEND_NX = C.BLEND_NX
 BLEND_ID = "blend"
 LABEL = "Kralveth Blend"
 STEP_HOURS = 3
-VERSION = 10
+VERSION = 11
 
 # Physical lapse rate for standardizing elevation differences across models (-6.5 °C/km)
 LAPSE_RATE_C_PER_M = -0.0065
 
 # Relative hierarchy of native resolution (finest first: 9 km IFS, 10 km UKMO, 13 km ICON/GFS, 25 km AIFS)
 RESOLUTION_ORDER = ["ecmwf_ifs", "ukmo", "icon", "gfs", "aifs"]
+SHARPEN_MODELS = ("ecmwf_ifs", "ukmo")
 PROBABILITY_MATCHED = {"precip"}
-DETAIL_SIGMA_PX = 2.5       # scale (~28 km) below which high-resolution physics models supply realistic detail
-DETAIL_GAIN = 0.5          # detail gain preserving structure without inventing artificial peaks
+DETAIL_SIGMA_PX = 5.0       # scale (~28 km on 0.05 deg 5 km grid) below which high-res physics models supply detail
+DETAIL_GAIN = 0.5           # detail gain preserving structure without inventing artificial peaks
 NOT_MODELS = {BLEND_ID, "ens", "cyclones", "terrain"}
+CLAMP_0_100 = {"cloud", "cloud_low", "cloud_mid", "cloud_high"}
+CLAMP_1_100 = {"rh", "rh200", "rh600", "rh700", "rh850"}
+CLAMP_NONNEG = {"precip", "gust", "cape", "cin", "tcwv", "vis", "solar"}
 
 
 # ======================================================================================================================
@@ -150,16 +158,20 @@ def rain_chance(corr: dict, amounts: dict[str, float | None]) -> float | None:
 
 def lead_time_weights(lead_h: float) -> dict[str, float]:
     """Lead-time dependent base weights derived from CRPS and diversity decomposition (Nkuiate et al. 2026, Trotta 2024).
-    Short lead times (0-48h) favor high-resolution convective physics (ECMWF IFS 9km, UKMO 10km, ICON).
-    Medium to extended lead times (48-120h+) smoothly shift weight toward GFS & AIFS whose error growth is lower."""
+    Short lead times (0-48h) favor high-resolution convective physics (ECMWF IFS 9km, UKMO 10km).
+    Medium to extended lead times (48-240h) smoothly shift weight toward AIFS & GFS."""
     w48 = {"ecmwf_ifs": 0.42, "ukmo": 0.25, "icon": 0.14, "gfs": 0.11, "aifs": 0.08}
-    w120 = {"ecmwf_ifs": 0.24, "ukmo": 0.16, "icon": 0.12, "gfs": 0.18, "aifs": 0.30}
+    w120 = {"ecmwf_ifs": 0.26, "ukmo": 0.15, "icon": 0.11, "gfs": 0.18, "aifs": 0.30}
+    w240 = {"ecmwf_ifs": 0.20, "ukmo": 0.10, "icon": 0.10, "gfs": 0.24, "aifs": 0.36}
     if lead_h <= 48.0:
         return w48
-    if lead_h >= 120.0:
-        return w120
-    f = (lead_h - 48.0) / (120.0 - 48.0)
-    return {m: (1.0 - f) * w48[m] + f * w120[m] for m in w48}
+    if lead_h <= 120.0:
+        f = (lead_h - 48.0) / (120.0 - 48.0)
+        return {m: (1.0 - f) * w48[m] + f * w120[m] for m in w48}
+    if lead_h >= 240.0:
+        return w240
+    f = (lead_h - 120.0) / (240.0 - 120.0)
+    return {m: (1.0 - f) * w120[m] + f * w240[m] for m in w120}
 
 
 def normalized_weights(available_models: list[str], lead_h: float) -> dict[str, float]:
@@ -172,20 +184,29 @@ def normalized_weights(available_models: list[str], lead_h: float) -> dict[str, 
     return {m: w / total for m, w in subset.items()}
 
 
-def regrid_to_fine(field: np.ndarray, ny_fine: int = C.IFS_NY, nx_fine: int = C.IFS_NX) -> np.ndarray:
-    """Regrids coarse 0.25° grid (73 x 117) to the 0.1° target grid (181 x 291) using smooth bicubic spline interpolation."""
+def regrid_to_fine(field: np.ndarray, ny_fine: int = BLEND_NY, nx_fine: int = BLEND_NX, order: int = 3) -> np.ndarray:
+    """Regrids coarse (0.25° or 0.1°) grid to the 0.05° target grid (361 x 581, 5 km) with NaN-safe bicubic spline interpolation."""
     if field.shape == (ny_fine, nx_fine):
-        return field
+        return field.astype(np.float32, copy=False)
+    valid = np.isfinite(field)
+    if not valid.any():
+        return np.full((ny_fine, nx_fine), np.nan, np.float32)
+
     ny_coarse, nx_coarse = field.shape
     r = np.linspace(0, ny_coarse - 1, ny_fine)
     c = np.linspace(0, nx_coarse - 1, nx_fine)
     rr, cc = np.meshgrid(r, c, indexing="ij")
     coords = np.array([rr, cc])
-    # Bicubic spline interpolation (order=3) removes all faceted diamond grid artifacts
-    fine = ndi.map_coordinates(field, coords, order=3, mode="nearest", prefilter=True).astype(np.float32)
-    # Anti-aliasing filter to ensure silky-smooth continuous contours
-    if not np.allclose(field, field.flat[0], atol=1e-4):
-        fine = ndi.gaussian_filter(fine, sigma=0.6).astype(np.float32)
+
+    src = field if valid.all() else field[tuple(ndi.distance_transform_edt(~valid, return_distances=False, return_indices=True))]
+    # Bicubic spline interpolation (order=3) removes all faceted diamond grid artifacts cleanly
+    fine = ndi.map_coordinates(src.astype(np.float32, copy=False), coords, order=order, mode="nearest", prefilter=(order > 1)).astype(np.float32)
+
+    if not valid.all():
+        valid_mask = ndi.map_coordinates(valid.astype(np.float32), coords, order=1, mode="nearest", prefilter=False)
+        fine = np.where(valid_mask >= 0.5, fine, np.nan).astype(np.float32)
+    elif order > 1 and not np.allclose(src, src.flat[0], atol=1e-4):
+        fine = ndi.gaussian_filter(fine, sigma=0.45).astype(np.float32)
     return fine
 
 
@@ -309,8 +330,8 @@ def load_component(site: str, model: str) -> Component | None:
 
 
 def load_elevation_diff(terrain_dir: str) -> np.ndarray | None:
-    """Computes elevation difference (z_fine - z_coarse) in metres between 9 km model ground and 28 km model ground.
-    Used for physical lapse-rate downscaling of coarse models in mountainous terrain (Nkuiate et al. 2026)."""
+    """Computes elevation difference (z_9km - z_28km) in metres bilinearly onto the 5 km blend grid.
+    Standardizes 0.25° coarse models onto the 9 km reference elevation without double-counting GPU 250 m downscaling."""
     p9 = os.path.join(terrain_dir, "model-9km.png")
     p28 = os.path.join(terrain_dir, "model-28km.png")
     if not (os.path.exists(p9) and os.path.exists(p28)):
@@ -320,21 +341,53 @@ def load_elevation_diff(terrain_dir: str) -> np.ndarray | None:
         im28 = np.asarray(Image.open(p28).convert("RGB"))
         z9 = (im9[..., 0] * 256.0 + im9[..., 1]) / 65535.0 * 4000.0
         z28 = (im28[..., 0] * 256.0 + im28[..., 1]) / 65535.0 * 4000.0
-        return (z9 - z28).astype(np.float32)
+        dz = (z9 - z28).astype(np.float32)
+        return regrid_to_fine(dz, BLEND_NY, BLEND_NX, order=1)
     except Exception:
         return None
+
+
+def load_land_mask(terrain_dir: str) -> np.ndarray | None:
+    """Loads the 5 km (361 x 581) land fraction mask matching the blend output grid for station assimilation."""
+    p_smooth = os.path.join(terrain_dir, "smooth.png")
+    if os.path.exists(p_smooth):
+        try:
+            mask = (np.asarray(Image.open(p_smooth).convert("RGB"))[..., 2] / 255.0).astype(np.float32)
+            if mask.shape == (BLEND_NY, BLEND_NX):
+                return mask
+            return regrid_to_fine(mask, BLEND_NY, BLEND_NX, order=1)
+        except Exception:
+            pass
+    p_9 = os.path.join(terrain_dir, "model-9km.png")
+    if os.path.exists(p_9):
+        try:
+            mask = (np.asarray(Image.open(p_9).convert("RGB"))[..., 2] / 255.0).astype(np.float32)
+            return regrid_to_fine(mask, BLEND_NY, BLEND_NX, order=1)
+        except Exception:
+            pass
+    return None
+
+
+def _clamp_physical(var: str, field: np.ndarray) -> np.ndarray:
+    if var in CLAMP_0_100:
+        return np.where(np.isfinite(field), np.clip(field, 0.0, 100.0), np.nan).astype(np.float32)
+    if var in CLAMP_1_100:
+        return np.where(np.isfinite(field), np.clip(field, 1.0, 100.0), np.nan).astype(np.float32)
+    if var in CLAMP_NONNEG:
+        return np.where(np.isfinite(field), np.maximum(field, 0.0), np.nan).astype(np.float32)
+    return field
 
 
 def read_field(c: Component, var: str, step: int, dz: np.ndarray | None = None) -> np.ndarray:
     info = c.vars[var]
     with open(os.path.join(c.root, var, f"{step:03d}.png"), "rb") as f:
         field = decode_field(f.read(), info["min"], info["max"])
-    is_coarse = field.shape != (C.IFS_NY, C.IFS_NX)
-    if is_coarse:
-        field = regrid_to_fine(field, C.IFS_NY, C.IFS_NX)
-        # Apply physical lapse-rate elevation correction for surface temperature & dewpoint
-        if dz is not None and var in {"t2m", "feels", "dew"}:
-            field += LAPSE_RATE_C_PER_M * dz
+    is_coarse_28km = field.shape != (C.IFS_NY, C.IFS_NX) and field.shape != (BLEND_NY, BLEND_NX)
+    if field.shape != (BLEND_NY, BLEND_NX):
+        field = regrid_to_fine(field, BLEND_NY, BLEND_NX)
+        field = _clamp_physical(var, field)
+    if is_coarse_28km and dz is not None and var in {"t2m", "feels", "dew"}:
+        field = (field + LAPSE_RATE_C_PER_M * dz).astype(np.float32)
     return field
 
 
@@ -363,28 +416,25 @@ def blend_step(components: list[Component], variables: list[str], valid: datetim
     out: dict[str, np.ndarray] = {}
 
     for var in variables:
-        parts: list[tuple[float, np.ndarray]] = []
         by_model: dict[str, np.ndarray] = {}
-        avail = [c.model for c in components if var in c.vars]
-        norm_w = normalized_weights(avail, lead_h)
-
         for c in components:
             f = field_at_valid(c, var, valid, dz=dz)
             if f is not None:
-                w = norm_w.get(c.model, 0.10)
-                parts.append((w, f))
                 by_model[c.model] = f
 
-        if not parts:
-            out[var] = np.full((C.IFS_NY, C.IFS_NX), np.nan, np.float32)
+        if not by_model:
+            out[var] = np.full((BLEND_NY, BLEND_NX), np.nan, np.float32)
             continue
+
+        norm_w = normalized_weights(list(by_model.keys()), lead_h)
+        parts = [(norm_w[m], f) for m, f in by_model.items()]
 
         mean = weighted_mean(parts)
         if len(parts) < 2:
             out[var] = mean
             continue
 
-        reference = next((by_model[m] for m in RESOLUTION_ORDER if m in by_model), None)
+        reference = next((by_model[m] for m in SHARPEN_MODELS if m in by_model), None)
         pattern = sharpen(mean, reference)
 
         # Enforce ensemble bounds: fine detail never overshoots outside the models' min/max
@@ -401,11 +451,13 @@ def blend_step(components: list[Component], variables: list[str], valid: datetim
         out[var] = pattern
 
     # Physical consistency across variables (Hamill et al. 2024 NBM, Nkuiate et al. 2026):
-    # 1. Vector wind consistency: recompute wind speed from (u10, v10) and ensure gust >= wind
-    if "u10" in out and "v10" in out and "wind" in out:
-        out["wind"] = np.hypot(out["u10"], out["v10"]).astype(np.float32)
-    if "gust" in out and "wind" in out:
-        out["gust"] = np.maximum(out["gust"], out["wind"]).astype(np.float32)
+    # 1. Vector wind consistency: recompute wind speed from (u10, v10) and ensure gust >= wind speed
+    if "u10" in out and "v10" in out:
+        wspd = np.hypot(out["u10"], out["v10"]).astype(np.float32)
+        if "wind" in out:
+            out["wind"] = wspd
+        if "gust" in out:
+            out["gust"] = np.where(np.isfinite(out["gust"]) & np.isfinite(wspd), np.maximum(out["gust"], wspd), out["gust"]).astype(np.float32)
 
     # 2. Thermodynamic consistency: ensure rh conforms with blended t2m and dew point (Magnus)
     if "t2m" in out and "dew" in out and "rh" in out:
@@ -414,23 +466,24 @@ def blend_step(components: list[Component], variables: list[str], valid: datetim
         rh_calc = 100.0 * np.exp((a * td) / (b + td) - (a * t) / (b + t))
         out["rh"] = np.clip(0.7 * rh_calc + 0.3 * out["rh"], 1.0, 100.0).astype(np.float32)
 
-    # 3. Kinematic consistency for upper air dynamics: re-derive vorticity & divergence directly from blended wind components
+    # 3. Kinematic consistency for upper air dynamics at 5 km spacing: re-derive vorticity & divergence directly from blended winds
     for lvl in C.LEVELS:
         u_lvl, v_lvl = f"u{lvl}", f"v{lvl}"
         if u_lvl in out and v_lvl in out and not np.isnan(out[u_lvl]).all() and not np.isnan(out[v_lvl]).all():
-            out[f"vo{lvl}"], out[f"dv{lvl}"] = vorticity_divergence(out[u_lvl], out[v_lvl])
+            out[f"vo{lvl}"], out[f"dv{lvl}"] = vorticity_divergence(out[u_lvl], out[v_lvl], lat_max=C.IFS_LAT_MAX, step_deg=BLEND_STEP_DEG)
 
     return out
 
 
 def blend_axis(components: list[Component], step_hours: int = STEP_HOURS) -> tuple[datetime, list[datetime]]:
-    """Reference time (the newest model run) and forecast valid times to publish: 3-hourly to +120 h (5 days)."""
+    """Reference time (the newest model run) and extended forecast axis:
+    3-hourly to +72 h (Days 1-3) and 6-hourly to +240 h (Days 4-10)."""
     ref = max(c.run for c in components)
     last = max(max(c.steps) for c in components)
-    max_h = min(120, int((last - ref).total_seconds() // 3600))
-    hours = [h for h in range(0, max_h + 1, step_hours)]
-
-
+    max_h = min(240, int((last - ref).total_seconds() // 3600))
+    hours = list(range(0, min(72, max_h) + 1, step_hours))
+    if max_h > 72:
+        hours.extend(range(78, max_h + 1, 6))
     return ref, [ref + timedelta(hours=h) for h in hours]
 
 
@@ -494,10 +547,7 @@ def build_multimodel_grid(site: str, workers: int = 4, steps_limit: int | None =
         from ai_model.data.obs_feed import assimilate_hourly_observations
         now_wall = datetime.now(timezone.utc)
         now_fields = blend_step(components, ["t2m", "rh", "u10", "v10", "wind"], now_wall, ref, dz)
-        land_mask = None
-        p_land = os.path.join(terrain_dir, "model-9km.png")
-        if os.path.exists(p_land):
-            land_mask = (np.asarray(Image.open(p_land).convert("RGB"))[..., 2] / 255.0).astype(np.float32)
+        land_mask = load_land_mask(terrain_dir)
         assimilated_now = assimilate_hourly_observations(now_fields, hour_utc=now_wall.hour, ref_datetime=now_wall, land_mask=land_mask)
         for v in ("t2m", "rh", "u10", "v10", "wind"):
             if v in assimilated_now and v in now_fields:
@@ -550,12 +600,20 @@ def build_multimodel_grid(site: str, workers: int = 4, steps_limit: int | None =
             h_of.append(h)
             steps.append({"h": h, "valid": f"{axis[i]:%Y-%m-%dT%H:%M:%SZ}"})
 
+    # Fill 3h->6h transition steps cleanly so rain24 / extreme / tmin24 / tmax24 never drop to NaN across odd hours
+    def _fill_odd_24h(d: dict[int, np.ndarray]) -> dict[int, np.ndarray]:
+        for h in sorted(d):
+            if np.isnan(d[h]).all() and (h - 3) in d and (h + 3) in d:
+                if not np.isnan(d[h - 3]).all() and not np.isnan(d[h + 3]).all():
+                    d[h] = (0.5 * (d[h - 3] + d[h + 3])).astype(np.float32)
+        return d
+
     # Forward 24h accumulations and extremes
     if precip_dict:
         h_list = sorted(precip_dict.keys())
         rain_windows = {h: (h_list[i] - h_list[i - 1] if i > 0 else (h_list[1] - h_list[0] if len(h_list) > 1 else STEP_HOURS)) for i, h in enumerate(h_list)}
         rain24_info = C.VARS["rain24"]
-        accumulated = forward_accumulation(precip_dict, rain_windows)
+        accumulated = _fill_odd_24h(forward_accumulation(precip_dict, rain_windows))
         for h, field in accumulated.items():
             write(os.path.join(run_dir, "rain24", f"{h:03d}.png"), encode_field(field, rain24_info.lo, rain24_info.hi, rain24_info.bits))
             if "rain24" not in published:
@@ -580,7 +638,8 @@ def build_multimodel_grid(site: str, workers: int = 4, steps_limit: int | None =
     if temps_dict:
         for vid, reduce_fn in (("tmin24", np.fmin), ("tmax24", np.fmax)):
             var_info = C.VARS[vid]
-            for h, field in forward_extreme(temps_dict, reduce_fn).items():
+            ext = _fill_odd_24h(forward_extreme(temps_dict, reduce_fn))
+            for h, field in ext.items():
                 write(os.path.join(run_dir, vid, f"{h:03d}.png"), encode_field(field, var_info.lo, var_info.hi, var_info.bits))
                 if vid not in published:
                     published.append(vid)
@@ -605,7 +664,7 @@ def build_multimodel_grid(site: str, workers: int = 4, steps_limit: int | None =
         "grid": {
             "latMax": C.IFS_LAT_MAX, "latMin": C.IFS_LAT_MIN,
             "lonMin": C.IFS_LON_MIN, "lonMax": C.IFS_LON_MAX,
-            "step": C.STEP_DEG, "nx": C.IFS_NX, "ny": C.IFS_NY,
+            "step": BLEND_STEP_DEG, "nx": BLEND_NX, "ny": BLEND_NY,
         },
         "steps": steps,
         "vars": {v: {"unit": C.VARS[v].unit, "min": C.VARS[v].lo, "max": C.VARS[v].hi, "lo": C.VARS[v].lo, "hi": C.VARS[v].hi, "encoding": "rg16"} for v in published if v in C.VARS},
@@ -613,7 +672,7 @@ def build_multimodel_grid(site: str, workers: int = 4, steps_limit: int | None =
         "path": "{var}/{h:03d}.png",
         "domain": C.IFS_DOMAIN,
         "notes": {
-            "blend": f"Kralveth 1 km high-definition blend synthesized from {', '.join(runs)}",
+            "blend": f"Kralveth 5 km high-definition 10-day blend synthesized from {', '.join(runs)}",
             "weights": "Dynamic lead-time CRPS minimization & cross-model diversity optimization",
             "calibration": "Elevation lapse-rate standardization & Trotta (2024) probability matching",
         },

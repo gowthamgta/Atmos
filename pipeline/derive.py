@@ -32,11 +32,11 @@ def apparent_temperature(t_c: np.ndarray, rh: np.ndarray, wind_ms: np.ndarray) -
     return t_c + 0.33 * e - 0.70 * wind_ms - 4.00
 
 
-def vorticity_divergence(u: np.ndarray, v: np.ndarray, lat_max: float = LAT_MAX) -> tuple[np.ndarray, np.ndarray]:
+def vorticity_divergence(u: np.ndarray, v: np.ndarray, lat_max: float = LAT_MAX, step_deg: float = STEP_DEG) -> tuple[np.ndarray, np.ndarray]:
     """Relative vorticity and horizontal divergence (both in 1e-5 per second) of a wind on the pipeline grid (row 0 = north)."""
     earth_radius = 6.371e6
-    lat = np.radians(lat_max - STEP_DEG * np.arange(u.shape[0]))[:, None]
-    step = np.radians(STEP_DEG)
+    lat = np.radians(lat_max - step_deg * np.arange(u.shape[0]))[:, None]
+    step = np.radians(step_deg)
     dx = earth_radius * np.cos(lat) * step
     dy = earth_radius * step
     dv_dx = np.gradient(v, axis=1) / dx

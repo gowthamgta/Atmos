@@ -38,10 +38,10 @@ export const PAGES = 'https://gowthamgta.github.io/Atmos';
 
 export const FORECAST_MODELS: readonly ForecastModelDef[] = [
   {
-    id: 'blend', label: 'Kralveth Blend', short: 'Blend', resolution: '1 km high definition, South India and its seas',
-    gridKm: 1, groundKm: 9, baseUrl: `${PAGES}/blend`, centre: 'Kralveth', ai: false,
+    id: 'blend', label: 'Kralveth Blend', short: 'Blend', resolution: '5 km high definition, South India and its seas',
+    gridKm: 5, groundKm: 9, baseUrl: `${PAGES}/blend`, centre: 'Kralveth', ai: false,
     datasets: ['ecmwf_ifs', 'ukmo_global_deterministic_10km', 'ncep_gfs013', 'ecmwf_aifs025_single'],
-    apiId: 'blend', reachHours: 120,
+    apiId: 'blend', reachHours: 240,
   },
   {
     id: 'ecmwf_ifs', label: 'ECMWF IFS', short: 'ECMWF', resolution: '9 km, South India and its seas',
