@@ -229,10 +229,9 @@ void main() {
   bool onGround = !isGlobalGrid && u_terrainOn == 1 && lon >= u_terrainBox.x && lon <= u_terrainBox.z && lat >= u_terrainBox.y && lat <= u_terrainBox.w;
   vec2 g = vec2(isGlobalGrid ? (mx * 360.0) / u_grid.z : (lon - u_grid.x) / u_grid.z, (u_grid.y - lat) / u_grid.z);
   vec2 gB = vec2(isGlobalGrid ? (mx * 360.0) / u_gridB.z : (lon - u_gridB.x) / u_gridB.z, (u_gridB.y - lat) / u_gridB.z);
-  // Fade out over the last 12 cells (about 1.2 degrees) for regional grids; global grids wrap longitudinally.
+  // Global grids taper softly at the poles; regional domains (South India) draw crisp right to the boundary box.
   vec2 toFar = vec2(u_size) - 1.0 - g;
-  float edge = isGlobalGrid ? min(g.y, toFar.y) : min(min(g.x, g.y), min(toFar.x, toFar.y));
-  float edgeFade = smoothstep(0.0, isGlobalGrid ? 4.0 : 12.0, edge);
+  float edgeFade = isGlobalGrid ? smoothstep(0.0, 4.0, min(g.y, toFar.y)) : 1.0;
   if (isGlobalGrid) {
     g.y = clamp(g.y, 0.0, float(u_size.y) - 1.0001);
     gB.y = clamp(gB.y, 0.0, float(u_sizeB.y) - 1.0001);

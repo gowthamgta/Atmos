@@ -134,9 +134,9 @@ const SLIDER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
     .trigger[aria-expanded='true'] .thumb { box-shadow: 0 0 0 2px var(--accent-strong), var(--shadow-1); }
 
     /* drawn aloft: the one place where the altitude is not the ground, so it is named and in the accent colour */
-    :host(.aloft) .pill { opacity: 1; transform: translate(0, -50%); pointer-events: auto; background: var(--accent); color: var(--on-accent); cursor: pointer; }
-    :host(.aloft) .p-sub { color: inherit; opacity: 0.85; }
-    :host(.aloft) .thumb, :host(.aloft) .trigger:hover .thumb { background: var(--accent); color: var(--on-accent); }
+    :host(.aloft) .pill { opacity: 1; transform: translate(0, -50%); pointer-events: auto; background: var(--liquid-active); border-color: rgba(255, 255, 255, 0.36); color: var(--on-accent); box-shadow: var(--liquid-active-shadow); cursor: pointer; }
+    :host(.aloft) .p-sub { color: inherit; opacity: 0.88; }
+    :host(.aloft) .thumb, :host(.aloft) .trigger:hover .thumb { background: var(--liquid-active); border-color: rgba(255, 255, 255, 0.36); color: var(--on-accent); box-shadow: var(--liquid-active-shadow); }
 
     /* on the map, opened: the pill becomes the bar of the slider, in the usual colours (the knob and the airplane carry the accent) */
     :host(:not(.inline).open) .pill { opacity: 1; transform: translate(0, -50%); pointer-events: auto; cursor: default; }
@@ -166,15 +166,15 @@ const SLIDER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
     }
 
     /* the list in the menu */
-    .sheet { padding: var(--sp-1); background: var(--surface-solid); border-radius: var(--radius-l); }
-    .ladder { display: flex; flex-direction: column; }
+    .sheet { padding: 6px; background: var(--liquid-pill-bg); border: 1px solid var(--liquid-border-soft); border-radius: 18px; box-shadow: var(--liquid-specular); }
+    .ladder { display: flex; flex-direction: column; gap: 2px; }
     .row {
       display: grid; grid-template-columns: 4.7em 1fr 3.3em; align-items: center; column-gap: var(--sp-2); min-height: calc(var(--hit) - 4px); padding: 0 var(--sp-3);
-      border: 0; border-radius: var(--radius-m); background: transparent; color: var(--text-primary); font-size: var(--fs-m); text-align: left; cursor: pointer;
-      font-variant-numeric: tabular-nums; transition: background var(--t-fast);
+      border: 0; border-radius: 12px; background: transparent; color: var(--text-primary); font-size: var(--fs-m); text-align: left; cursor: pointer;
+      font-variant-numeric: tabular-nums; transition: transform 0.18s var(--spring), background var(--t-fast);
     }
-    .row:hover:not(:disabled):not(.on) { background: var(--surface-3); }
-    .row.on { background: var(--accent); color: var(--on-accent); }
+    .row:hover:not(:disabled):not(.on) { background: var(--liquid-pill-hover); }
+    .row.on { background: var(--liquid-active); color: var(--on-accent); box-shadow: var(--liquid-active-shadow); }
     .row:disabled { opacity: 0.4; cursor: not-allowed; }
     .row:focus-visible { outline-offset: -2px; }
     .r-name { font-size: var(--fs-l); font-weight: var(--fw-strong); }
@@ -184,18 +184,18 @@ const SLIDER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
     .note { margin: var(--sp-1) var(--sp-1) var(--sp-1); padding: var(--sp-2) var(--sp-2) 0; border-top: 1px solid var(--line); font-size: var(--fs-xs); line-height: var(--lh-normal, 1.4); color: var(--text-muted); }
 
     /* in the menu: a full-width button, and the list opens under it */
-    :host(.inline) .trigger { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: auto; min-height: var(--tap); padding: 4px 4px 4px var(--sp-4); border-radius: calc(var(--tap) / 2 + 4px); background: var(--surface-3); text-align: left; transition: background var(--t-fast); }
-    :host(.inline) .trigger:hover { background: var(--surface-4); }
-    :host(.inline) .pill, :host(.inline.aloft) .pill { position: static; transform: none; opacity: 1; pointer-events: auto; flex: 1; min-width: 0; height: auto; padding: 0; background: transparent; box-shadow: none; color: var(--text-primary); cursor: inherit; }
+    :host(.inline) .trigger { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: auto; min-height: var(--tap); padding: 4px 4px 4px var(--sp-4); border: 1px solid var(--liquid-border-soft); border-radius: calc(var(--tap) / 2 + 4px); background: var(--liquid-pill-bg); box-shadow: var(--liquid-specular); text-align: left; transition: transform 0.2s var(--spring), background var(--t-fast); }
+    :host(.inline) .trigger:hover { background: var(--liquid-pill-hover); }
+    :host(.inline) .pill, :host(.inline.aloft) .pill { position: static; transform: none; opacity: 1; pointer-events: auto; flex: 1; min-width: 0; height: auto; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--text-primary); cursor: inherit; }
     :host(.inline) .p-name { font-size: var(--fs-l); }
     :host(.inline) .p-sub { font-size: var(--fs-s); color: var(--text-secondary); opacity: 1; }
     :host(.inline) .chev { display: inline-flex; color: var(--text-muted); transition: transform var(--t-fast); }
     :host(.inline.open) .chev { transform: rotate(180deg); }
-    :host(.inline) .thumb { background: var(--surface-4); box-shadow: none; }
-    :host(.inline.aloft) .thumb { background: var(--accent); color: var(--on-accent); }
+    :host(.inline) .thumb { background: var(--liquid-pill-hover); box-shadow: var(--liquid-specular); }
+    :host(.inline.aloft) .thumb { background: var(--liquid-active); color: var(--on-accent); box-shadow: var(--liquid-active-shadow); }
     :host(.inline) .trigger[aria-expanded='true'] .thumb { box-shadow: none; }
-    :host(.inline) .sheet { margin-top: var(--sp-1); background: var(--surface-3); }
-    :host(.inline) .row:hover:not(:disabled):not(.on) { background: var(--surface-4); }
+    :host(.inline) .sheet { margin-top: 6px; background: var(--liquid-pill-bg); }
+    :host(.inline) .row:hover:not(:disabled):not(.on) { background: var(--liquid-pill-hover); }
   `]
 })
 export class AltitudePickerComponent {

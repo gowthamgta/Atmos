@@ -89,9 +89,10 @@ const FRESHNESS_LABEL: Record<string, string> = {
     .icon-btn:disabled { opacity: 0.5; cursor: progress; }
     .icon-btn svg { transition: transform 0.2s; }
     .compact-only { display: none; }
-    .storm-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 10px; padding: 6px 10px; min-height: 36px; border-radius: 10px;
-      border: 1px solid transparent; background: var(--surface-3); color: var(--text-secondary); font: 600 12px var(--font-body); cursor: pointer; text-align: left; }
-    .storm-toggle:hover { background: var(--surface-4); }
+    .storm-toggle { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 10px; padding: 6px 12px; min-height: 38px; border-radius: 14px;
+      border: 1px solid var(--liquid-border-soft); background: var(--liquid-pill-bg); box-shadow: var(--liquid-specular); color: var(--text-secondary); font: 600 12px var(--font-body); cursor: pointer; text-align: left; transition: transform 0.18s var(--spring), background var(--t-fast); }
+    .storm-toggle:hover { background: var(--liquid-pill-hover); }
+    .storm-toggle:active { transform: scale(0.96); }
     .storm-toggle.active { background: rgba(251,191,36,0.12); border-color: rgba(251,191,36,0.5); color: var(--warn); }
     .cone { width: 18px; height: 12px; flex: none; background: linear-gradient(90deg, rgba(251,191,36,0.9), rgba(251,191,36,0.15)); clip-path: polygon(0 40%, 100% 0, 100% 100%, 0 60%); }
     .storm-sub { display: block; font-weight: 400; font-size: var(--fs-xs); color: var(--text-muted); }
@@ -120,10 +121,11 @@ const FRESHNESS_LABEL: Record<string, string> = {
     .age[data-state='recent'] { color: var(--warn); }
     .age[data-state='stale'] { color: var(--warn); }
     .age[data-state='offline'] { color: var(--danger); }
-    .which { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--surface-3); }
-    .which button { flex: 1; min-height: 32px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text-secondary); font: 600 12px var(--font-body); cursor: pointer; }
-    .which button:hover:not(.on) { background: var(--surface-4); }
-    .which button.on { background: var(--surface-1, var(--surface-4)); border-color: var(--accent-line); color: var(--text-primary); }
+    .which { display: flex; gap: 4px; padding: 3px; border-radius: 14px; border: 1px solid var(--liquid-border-soft); background: var(--liquid-pill-bg); box-shadow: var(--liquid-specular); }
+    .which button { flex: 1; min-height: 32px; border: 1px solid transparent; border-radius: 11px; background: none; color: var(--text-secondary); font: 600 12px var(--font-body); cursor: pointer; transition: transform 0.18s var(--spring), background var(--t-fast); }
+    .which button:hover:not(.on) { background: var(--liquid-pill-hover); }
+    .which button:active { transform: scale(0.95); }
+    .which button.on { background: var(--liquid-active); border-color: rgba(255, 255, 255, 0.32); color: var(--on-accent); box-shadow: var(--liquid-active-shadow); }
     .stations { margin-top: 10px; }
     .label { color: var(--text-muted); font-size: 11px; margin-bottom: 4px; }
     .value { color: var(--text-primary); float: right; font-weight: 600; }

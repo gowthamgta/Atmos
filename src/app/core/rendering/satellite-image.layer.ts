@@ -129,12 +129,17 @@ void main() {
     vec4 b = sampleFrame(u_b, uvB, uvB * vec2(u_size), gx, gy, magnifying);
     c = mix(c, b, u_mixB); // premultiplied: a plain mix cross-fades colour and cloud cover together
   }
-  // fade the picture's own border so it does not end in a hard line (skip horizontal fade on 360° global wrap)
-  vec2 e = min(uv, 1.0 - uv) * vec2(u_size);
-  c *= smoothstep(0.0, 6.0, (u_box.z - u_box.x > 0.99) ? e.y : min(e.x, e.y));
-  vec2 wrapped = vec2(fract(v_merc.x), v_merc.y);
-  if (u_feather > 0.0) c *= edgeMask(wrapped, u_box, u_feather);
-  if (u_holeFeather > 0.0) c *= 1.0 - edgeMask(wrapped, u_hole, u_holeFeather);
+  // fade the picture's border only when layered as an inset window (u_feather > 0)
+  if (u_feather > 0.0) {
+    vec2 e = min(uv, 1.0 - uv) * vec2(u_size);
+    c *= smoothstep(0.0, 6.0, (u_box.z - u_box.x > 0.99) ? e.y : min(e.x, e.y));
+    vec2 wrapped = vec2(fract(v_merc.x), v_merc.y);
+    c *= edgeMask(wrapped, u_box, u_feather);
+  }
+  if (u_holeFeather > 0.0) {
+    vec2 wrapped = vec2(fract(v_merc.x), v_merc.y);
+    c *= 1.0 - edgeMask(wrapped, u_hole, u_holeFeather);
+  }
   outColor = c * u_opacity;
 }`;
 

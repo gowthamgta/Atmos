@@ -306,8 +306,8 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
     .results li.empty { color: var(--text-muted); cursor: default; font-size: var(--fs-m); }
 
     .card {
-      padding: 10px 13px 6px;
-      border-radius: 18px;
+      padding: 12px 14px 8px;
+      border-radius: 22px;
       background: var(--liquid-bg);
       backdrop-filter: var(--liquid-blur);
       -webkit-backdrop-filter: var(--liquid-blur);
@@ -319,8 +319,8 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
       pointer-events: auto;
     }
     .card.collapsed {
-      padding: 5px 7px 5px 12px;
-      border-radius: 24px;
+      padding: 6px 8px 6px 14px;
+      border-radius: 26px;
       overflow: hidden;
     }
     .card-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-1); }
@@ -361,22 +361,23 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
     /* Hyperlocal Physics + Model Trust insights strip */
     .insights { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 6px; }
     .insight-pill {
-      display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 3px 10px;
-      border-radius: 14px; border: 1px solid var(--liquid-border); background: var(--surface-3); box-shadow: var(--liquid-specular);
+      display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 30px; padding: 4px 11px;
+      border-radius: 999px; border: 1px solid var(--liquid-border-soft); background: var(--liquid-pill-bg); box-shadow: var(--liquid-specular);
       color: var(--text-primary); font-size: var(--fs-xs); font-weight: var(--fw-medium); cursor: pointer; text-align: left;
-      transition: transform 0.18s var(--spring), background var(--t-fast), border-color var(--t-fast);
+      transition: transform 0.22s var(--spring), background var(--t-fast), border-color var(--t-fast), box-shadow var(--t-fast);
     }
-    .insight-pill:hover { background: var(--surface-4); transform: translateY(-1px); }
-    .insight-pill:active { transform: scale(0.95); }
-    .insight-pill.on { border-color: var(--accent-line); background: var(--accent-soft); }
+    .insight-pill:hover { background: var(--liquid-pill-hover); transform: translateY(-1px); }
+    .insight-pill:active { transform: scale(0.94); }
+    .insight-pill.on { border-color: rgba(255, 255, 255, 0.36); background: var(--liquid-active); color: var(--on-accent); box-shadow: var(--liquid-active-shadow); }
+    .insight-pill.on .i-chev { color: var(--on-accent); }
     .i-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
     .i-chev { color: var(--text-muted); transition: transform var(--t-fast); }
     .i-dots { display: inline-flex; align-items: center; gap: 2px; margin-left: 2px; }
     .m-tiny { width: 6px; height: 6px; border-radius: 50%; }
 
     .physics-drawer {
-      display: flex; flex-direction: column; gap: 3px; margin: 0 0 7px; padding: 8px 10px;
-      border-radius: 12px; background: var(--surface-3); border: 1px solid var(--line);
+      display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; padding: 9px 12px;
+      border-radius: 16px; background: var(--liquid-pill-bg); border: 1px solid var(--liquid-border-soft); box-shadow: var(--liquid-specular);
       font-size: var(--fs-xs); color: var(--text-secondary); animation: sheet-in var(--t-fast) both;
     }
     .ph-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
@@ -399,13 +400,13 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
     .actions { display: flex; gap: var(--sp-2); padding: 6px 0; border-top: 1px solid var(--line); }
     .act {
       flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: calc(var(--hit) - 2px); padding: 0 var(--sp-3);
-      border: 1px solid var(--liquid-border); border-radius: calc(var(--hit) / 2); background: var(--surface-3); box-shadow: var(--liquid-specular);
+      border: 1px solid var(--liquid-border-soft); border-radius: calc(var(--hit) / 2); background: var(--liquid-pill-bg); box-shadow: var(--liquid-specular);
       color: var(--text-primary); font-size: var(--fs-m); font-weight: var(--fw-medium); cursor: pointer;
-      transition: transform 0.18s var(--spring), background var(--t-fast), color var(--t-fast);
+      transition: transform 0.22s var(--spring), background var(--t-fast), color var(--t-fast), box-shadow var(--t-fast);
     }
-    .act:hover { background: var(--surface-4); transform: translateY(-1px); }
-    .act:active { transform: scale(0.95); }
-    .act[aria-pressed='true'] { background: var(--accent); border-color: var(--accent-line); color: var(--on-accent); }
+    .act:hover { background: var(--liquid-pill-hover); transform: translateY(-1px); }
+    .act:active { transform: scale(0.94); }
+    .act[aria-pressed='true'] { background: var(--liquid-active); border-color: rgba(255, 255, 255, 0.35); color: var(--on-accent); box-shadow: var(--liquid-active-shadow); }
     .act app-icon { transition: transform var(--t-fast); }
 
     .values { margin: var(--sp-1) 0 0; transition: opacity var(--t-fast); }

@@ -157,13 +157,16 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
     .play:active:not(:disabled) { transform: scale(0.92); }
     .play:disabled { opacity: 0.4; cursor: default; }
     button:focus-visible, input:focus-visible { outline: 2px solid var(--neon-cyan); outline-offset: 2px; }
-    .channel { display: flex; gap: 2px; margin-top: 10px; padding: 2px; border-radius: 9px; background: var(--surface-3); }
-    .channel button { flex: 1; padding: 5px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); font: inherit; font-weight: 600; cursor: pointer; }
-    .channel button.on { background: var(--accent); color: #fff; }
+    .channel { display: flex; gap: 3px; margin-top: 10px; padding: 3px; border-radius: 14px; border: 1px solid var(--liquid-border-soft); background: var(--liquid-pill-bg); box-shadow: var(--liquid-specular); }
+    .channel button { flex: 1; padding: 5px 8px; border: 0; border-radius: 11px; background: transparent; color: var(--text-secondary); font: inherit; font-weight: 600; cursor: pointer; transition: transform 0.18s var(--spring), background var(--t-fast); }
+    .channel button:active { transform: scale(0.95); }
+    .channel button.on { background: var(--liquid-active); color: var(--on-accent); box-shadow: var(--liquid-active-shadow); }
     .view3d { margin-top: 6px; }
-    .kinds { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-    .kind { padding: 4px 8px; border: 0; border-radius: 12px; background: var(--surface-3); color: var(--text-secondary); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
-    .kind.on { background: var(--accent); color: #fff; }
+    .kinds { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+    .kind { padding: 5px 10px; border: 1px solid var(--liquid-border-soft); border-radius: 999px; background: var(--liquid-pill-bg); box-shadow: var(--liquid-specular); color: var(--text-secondary); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; transition: transform 0.18s var(--spring), background var(--t-fast); }
+    .kind:hover:not(.on) { background: var(--liquid-pill-hover); color: var(--text-primary); }
+    .kind:active { transform: scale(0.94); }
+    .kind.on { background: var(--liquid-active); border-color: rgba(255, 255, 255, 0.35); color: var(--on-accent); box-shadow: var(--liquid-active-shadow); }
     .custom { display: grid; gap: 4px; margin-top: 6px; font-size: 12px; }
     .crow { display: grid; grid-template-columns: 16px 1fr 52px 52px 44px; gap: 4px; align-items: center; }
     .crow select, .crow input { min-width: 0; padding: 3px 4px; border: 1px solid var(--surface-4); border-radius: 6px; background: var(--surface-2); color: var(--text-primary); font: inherit; font-size: 12px; }

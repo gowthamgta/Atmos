@@ -116,16 +116,16 @@ const RAIL: readonly RailItem[] = [
     }
     .chip-txt { display: none; }
     .item:hover:not(:disabled) {
-      background: var(--surface-3);
+      background: var(--liquid-pill-hover);
       color: var(--text-primary);
     }
     .item:active:not(:disabled) .dot {
-      transform: scale(0.91);
+      transform: scale(0.88);
     }
     .item.active .dot {
-      background: var(--accent);
+      background: var(--liquid-active);
       color: var(--on-accent);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 3px 10px rgba(37, 99, 235, 0.42);
+      box-shadow: var(--liquid-active-shadow);
     }
     .item:disabled { opacity: 0.35; cursor: not-allowed; }
 
@@ -157,9 +157,10 @@ const RAIL: readonly RailItem[] = [
       }
     }
     .item.active:hover .label {
-      background: var(--accent);
-      border-color: var(--accent-line);
+      background: var(--liquid-active);
+      border-color: rgba(255, 255, 255, 0.38);
       color: var(--on-accent);
+      box-shadow: var(--liquid-active-shadow);
     }
 
     @media (max-width: 700px) {
@@ -203,9 +204,9 @@ const RAIL: readonly RailItem[] = [
         white-space: nowrap;
       }
       .item.active {
-        background: var(--accent);
+        background: var(--liquid-active);
         color: var(--on-accent);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 2px 8px rgba(37, 99, 235, 0.36);
+        box-shadow: var(--liquid-active-shadow);
       }
       .item.active .dot,
       .item.active .chip-txt { color: var(--on-accent); }

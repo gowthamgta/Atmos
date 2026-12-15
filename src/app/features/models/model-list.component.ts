@@ -57,10 +57,11 @@ import { SKILL_WINDOW_DAYS, VerificationService } from '../../core/forecast/veri
     .valid { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); margin: 0 0 var(--sp-2); font-size: var(--fs-s); color: var(--text-secondary); }
     .valid .k { font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-muted); text-transform: uppercase; letter-spacing: var(--ls-caps); }
     .valid strong { font-size: var(--fs-m); font-weight: var(--fw-strong); color: var(--text-primary); }
-    .models { list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; }
-    .row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--radius-m); background: var(--surface-3); color: var(--text-primary); text-align: left; cursor: pointer; transition: background var(--t-fast); }
-    .row:hover { background: var(--surface-4); }
-    .row.active { background: var(--surface-4); box-shadow: inset 3px 0 0 var(--model-color); }
+    .models { list-style: none; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; }
+    .row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 9px 13px; border: 1px solid var(--liquid-border-soft); border-radius: 16px; background: var(--liquid-pill-bg); box-shadow: var(--liquid-specular); color: var(--text-primary); text-align: left; cursor: pointer; transition: transform 0.22s var(--spring), background var(--t-fast), box-shadow var(--t-fast); }
+    .row:hover { background: var(--liquid-pill-hover); transform: translateY(-1px); }
+    .row:active { transform: scale(0.97); }
+    .row.active { background: var(--liquid-pill-hover); border-color: var(--model-color); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.35), 0 0 0 1px var(--model-color), 0 4px 14px rgba(0, 0, 0, 0.16); }
     .top { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
     .name { font-size: var(--fs-l); font-weight: var(--fw-strong); white-space: nowrap; }
     .grid { font-size: var(--fs-s); color: var(--text-secondary); white-space: nowrap; }
