@@ -51,8 +51,8 @@ export const TRAIL_MEMORY_S = 0.28;
 export const MIN_LIFE_S = 3.5;
 export const MAX_LIFE_S = 7.5;
 /** Fade in and out (s), so a particle dissolves softly like a fluid droplet into and out of view. */
-const FADE_IN_S = 0.75;
-const FADE_OUT_S = 1.15;
+const FADE_IN_S = 0.6;
+const FADE_OUT_S = 1.1;
 const SPAWN_MARGIN = 0.05; // fraction of the view added around it so particles are already moving at the edge
 
 /** The screen speed (px/s) of a particle in a wind of `ms` m/s at a map zoom: in proportion up to SPEED_KNEE_MS, gentler beyond. */

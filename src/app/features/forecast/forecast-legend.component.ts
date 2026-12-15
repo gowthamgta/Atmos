@@ -75,7 +75,7 @@ export function shortUnit(unit: string): string {
     }
   `,
   styles: [`
-    :host { display: contents; --tick-bg: rgba(12, 20, 32, 0.36); }
+    :host { display: contents; --tick-bg: rgba(10, 18, 30, 0.62); }
     .legend { position: fixed; left: 0; right: 0; bottom: 0; height: var(--legend-h); z-index: 910; background: var(--surface-0); contain: layout style; }
     .bar { position: relative; height: 100%; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28); }
     .unit {
