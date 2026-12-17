@@ -8,7 +8,7 @@
     "errorPath": "offline.html"
   },
   "android": {
-    "backgroundColor": "#171b22",
+    "backgroundColor": "#071629",
     "allowMixedContent": false
   }
 }
