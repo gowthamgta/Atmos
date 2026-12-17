@@ -75,13 +75,66 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          APK_PATH: ${{ runner.temp }}/KralvethWeather.apk
         run: |
           ver="v2.2.${GITHUB_RUN_NUMBER}"
-          notes="Kralveth Weather for Android ${ver} ($(git rev-parse --short HEAD)). One APK for every phone (Android 7 and newer): download KralvethWeather.apk and open it to install. It opens https://kralveth-weather.pages.dev/ full-screen with Crystal Liquid Glass UI and stays up to date with the site."
-          # Publish a dated versioned release at the top of GitHub Releases marked Latest
-          gh release create "$ver" "$RUNNER_TEMP/KralvethWeather.apk" --title "Kralveth Weather ${ver}" --notes "$notes" --latest
-          # Also keep the rolling 'android' permalink release updated with the new name and APK
-          gh release view android >/dev/null 2>&1 || gh release create android --title "Kralveth Weather for Android" --notes "$notes" --latest=false
-          rel_id="$(gh api "repos/${{ github.repository }}/releases/tags/android" --jq '.id')"
-          gh api -X PATCH "repos/${{ github.repository }}/releases/${rel_id}" -f name="Kralveth Weather for Android" -f body="$notes" >/dev/null
-          gh release upload android "$RUNNER_TEMP/KralvethWeather.apk" --clobber
+          notes="Kralveth Weather for Android ${ver} (${GITHUB_SHA::7}). One APK for every phone (Android 7 and newer): download KralvethWeather.apk and open it to install. It opens https://kralveth-weather.pages.dev/ full-screen with Crystal Liquid Glass UI and stays up to date with the site."
+          python3 - "$ver" "$notes" << 'PY'
+          import json, os, sys, urllib.request, urllib.error
+
+          ver, notes = sys.argv[1], sys.argv[2]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          token = os.environ["GH_TOKEN"]
+
+          def api(method, path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}{path}",
+                  data=data,
+                  method=method,
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "Content-Type": "application/json",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req) as r:
+                      return json.loads(r.read().decode())
+              except urllib.error.HTTPError as e:
+                  print(f"HTTP {e.code} on {method} {path}: {e.read().decode()}", file=sys.stderr)
+                  raise
+
+          # 1. Create or update dated versioned release marked Latest
+          try:
+              api("POST", "/releases", {
+                  "tag_name": ver,
+                  "target_commitish": sha,
+                  "name": f"Kralveth Weather {ver}",
+                  "body": notes,
+                  "draft": False,
+                  "prerelease": False,
+                  "make_latest": "true",
+              })
+          except urllib.error.HTTPError:
+              rel = api("GET", f"/releases/tags/{ver}")
+              api("PATCH", f"/releases/{rel['id']}", {"name": f"Kralveth Weather {ver}", "body": notes, "make_latest": "true"})
+
+          # 2. Update rolling 'android' permalink release title & notes
+          try:
+              arel = api("GET", "/releases/tags/android")
+              api("PATCH", f"/releases/{arel['id']}", {"name": "Kralveth Weather for Android", "body": notes})
+          except urllib.error.HTTPError:
+              api("POST", "/releases", {
+                  "tag_name": "android",
+                  "target_commitish": sha,
+                  "name": "Kralveth Weather for Android",
+                  "body": notes,
+                  "draft": False,
+                  "prerelease": False,
+                  "make_latest": "false",
+              })
+          PY
+          gh release upload "$ver" "$APK_PATH" --clobber
+          gh release upload android "$APK_PATH" --clobber
