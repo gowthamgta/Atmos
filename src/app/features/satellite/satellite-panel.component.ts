@@ -139,7 +139,7 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
   `,
   styles: [`
     :host { display: contents; }
-    .panel { position: fixed; left: 12px; bottom: 12px; z-index: 900; width: min(316px, calc(100vw - 24px)); padding: 12px 14px; color: var(--text-primary); font-family: var(--font-body); font-size: 12px; }
+    .panel { position: fixed; left: 12px; bottom: 12px; z-index: 900; width: min(316px, calc(100vw - 24px)); padding: 12px 14px; background: var(--liquid-sheet-bg); color: var(--text-primary); font-family: var(--font-body); font-size: 12px; }
     header { display: flex; align-items: center; gap: 10px; }
     .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
     .live.off { background: var(--danger); }
@@ -200,7 +200,7 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
     .panel.compact .hover-readout { display: none; }
     @media (pointer: coarse) { .hover-readout { display: none; } }
     @media (max-width: 700px) {
-      .panel { bottom: 84px; width: min(280px, calc(100vw - 24px)); padding: 8px 10px; }
+      .panel { bottom: 12px; width: min(296px, calc(100vw - 24px)); padding: 9px 11px; }
       .heading strong { font-size: 13px; }
       .playback { gap: 3px; }
       .play { width: 30px; height: 28px; }

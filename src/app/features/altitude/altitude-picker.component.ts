@@ -139,8 +139,8 @@ const SLIDER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 
     :host(.aloft) .thumb, :host(.aloft) .trigger:hover .thumb { background: var(--liquid-active); border-color: rgba(255, 255, 255, 0.36); color: var(--on-accent); box-shadow: var(--liquid-active-shadow); }
 
     /* on the map, opened: the pill becomes the bar of the slider, in the usual colours (the knob and the airplane carry the accent) */
-    :host(:not(.inline).open) .pill { opacity: 1; transform: translate(0, -50%); pointer-events: auto; cursor: default; }
-    :host(:not(.inline).aloft.open) .pill { background: var(--surface-1); color: var(--text-primary); }
+    :host(:not(.inline).open) .pill { opacity: 1; transform: translate(0, -50%); pointer-events: auto; cursor: default; background: var(--liquid-sheet-bg); }
+    :host(:not(.inline).aloft.open) .pill { background: var(--liquid-sheet-bg); color: var(--text-primary); }
     :host(:not(.inline).aloft.open) .p-sub { color: var(--text-secondary); opacity: 1; }
     :host(:not(.inline).open) .readout { min-width: 104px; }
 

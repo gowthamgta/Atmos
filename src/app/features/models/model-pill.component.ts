@@ -28,6 +28,7 @@ import { ModelListComponent } from './model-list.component';
         <app-icon class="chev" name="chevron" [size]="14" />
       </button>
       @if (open()) {
+        <div class="scrim" (click)="panels.close('models')" aria-hidden="true"></div>
         <div class="pop" role="dialog" aria-label="Forecast models and how current they are">
           <header class="pop-head">
             <strong>Forecast model</strong>
@@ -45,7 +46,7 @@ import { ModelListComponent } from './model-list.component';
       display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); padding: var(--sp-1) var(--sp-3); border: 1px solid var(--liquid-border); border-radius: 22px;
       background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
       color: var(--text-primary); text-shadow: var(--text-halo); box-shadow: var(--liquid-specular), var(--liquid-shadow); cursor: pointer; text-align: left;
-      contain: layout style; transition: transform 0.2s var(--spring), background var(--t-fast), box-shadow var(--t-fast);
+      transition: transform 0.2s var(--spring), background var(--t-fast), box-shadow var(--t-fast);
     }
     .pill:hover, .pill.open { background: var(--liquid-bg-hover); transform: translateY(-1px); }
     .pill:active { transform: scale(0.95); }
@@ -57,16 +58,18 @@ import { ModelListComponent } from './model-list.component';
     .l2 { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .chev { color: var(--text-muted); transition: transform var(--t-fast); }
     .pill.open .chev { transform: rotate(180deg); }
+    .scrim { display: none; }
     .pop {
       position: absolute; right: 0; bottom: calc(100% + 8px); width: min(430px, calc(100vw - 2 * var(--gutter))); max-height: calc(100dvh - var(--stack-h) - 90px); overflow-y: auto;
       padding: var(--sp-3); background: var(--liquid-sheet-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
       border: 1px solid var(--liquid-border); border-radius: var(--radius-l); box-shadow: var(--liquid-specular), var(--liquid-shadow);
-      animation: sheet-in var(--t-med) both; overscroll-behavior: contain; contain: layout style;
+      animation: sheet-in var(--t-med) both; overscroll-behavior: contain;
     }
     .pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-2); }
     .pop-head strong { font-size: var(--fs-xl); font-weight: var(--fw-strong); }
     @media (max-width: 700px) {
-      .pop { position: fixed; left: var(--gutter); right: var(--gutter); bottom: calc(var(--stack-h) + 10px); width: auto; max-height: calc(100dvh - var(--stack-h) - 90px); }
+      .scrim { display: block; position: fixed; inset: 0; z-index: calc(var(--z-panel) - 1); background: rgba(6, 10, 18, 0.72); animation: sheet-in var(--t-med) both; }
+      .pop { position: fixed; left: 6px; right: 6px; bottom: 6px; z-index: var(--z-panel); width: auto; max-height: 82dvh; border-radius: 26px; padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); }
     }
   `]
 })

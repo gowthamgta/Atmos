@@ -73,7 +73,6 @@
   text-shadow: var(--text-halo);
   box-shadow: var(--liquid-specular), var(--liquid-shadow);
   cursor: pointer;
-  contain: layout style;
   transition: transform 0.22s var(--spring), background var(--t-fast), border-color var(--t-fast);
 }
 

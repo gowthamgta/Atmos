@@ -3,6 +3,7 @@ import { ForecastCatalogService } from '../../core/forecast/forecast-catalog.ser
 import { layerAvailableAt } from '../../core/forecast/forecast-layers';
 import { ForecastStateService } from '../../core/forecast/forecast-state.service';
 import { MapLayerService } from '../../core/services/map-layer.service';
+import { PanelService } from '../../core/ui/panel.service';
 import { IconComponent } from '../../shared/icon.component';
 import { IconName } from '../../shared/icons';
 import { AltitudePickerComponent } from '../altitude/altitude-picker.component';
@@ -36,7 +37,7 @@ const RAIL: readonly RailItem[] = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AltitudePickerComponent, IconComponent],
   template: `
-    <nav class="rail" aria-label="Quick layers">
+    <nav class="rail" [class.alt-open]="panels.open() === 'altitude'" aria-label="Quick layers">
       <div class="dock">
         @for (item of items(); track item.id) {
           <button
@@ -75,6 +76,9 @@ const RAIL: readonly RailItem[] = [
       gap: 8px;
       pointer-events: none;
     }
+    .rail.alt-open {
+      z-index: calc(var(--z-card) + 10);
+    }
     .dock {
       display: flex;
       flex-direction: column;
@@ -87,7 +91,6 @@ const RAIL: readonly RailItem[] = [
       border: 1px solid var(--liquid-border);
       box-shadow: var(--liquid-specular), var(--liquid-shadow);
       pointer-events: auto;
-      contain: layout style;
     }
     .alt-wrap {
       pointer-events: auto;
@@ -226,11 +229,16 @@ const RAIL: readonly RailItem[] = [
         top: calc(env(safe-area-inset-top, 0px) + var(--gutter) + var(--hit) + 6px);
         right: var(--gutter);
       }
+      .rail.alt-open .dock {
+        visibility: hidden;
+        pointer-events: none;
+      }
     }
   `]
 })
 export class LayerRailComponent {
   protected readonly state = inject(ForecastStateService);
+  protected readonly panels = inject(PanelService);
   private readonly mapLayers = inject(MapLayerService);
   private readonly catalog = inject(ForecastCatalogService);
 

@@ -79,6 +79,8 @@ import { DistrictLookupService } from '../../core/geo/district-lookup.service';
       position: relative;
       z-index: 1;
       background: #2b2e35;
+      isolation: isolate;
+      transform: translateZ(0);
     }
     /* ── Live Radar Hover dBZ Tooltip ── */
   `]
@@ -404,6 +406,9 @@ export class MapComponent implements OnInit, OnDestroy {
     });
     this.map = map;
     if (isDevMode()) (window as unknown as Record<string, unknown>)['__atmosMap'] = map; // debugging handle, dev builds only
+
+    map.on('webglcontextlost', e => (e as { originalEvent?: Event }).originalEvent?.preventDefault());
+    map.on('webglcontextrestored', () => map.triggerRepaint());
 
     // every move goes into the address, so a link opens at the same place
     map.on('moveend', () => {

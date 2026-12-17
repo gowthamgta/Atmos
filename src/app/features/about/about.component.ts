@@ -66,7 +66,7 @@ const CREDITS: readonly Credit[] = [
       max-height: calc(100dvh - 64px - var(--stack-h) - 10px); display: flex; flex-direction: column; color: var(--text-primary);
       background: var(--liquid-sheet-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
       border: 1px solid var(--liquid-border); border-radius: 24px; box-shadow: var(--liquid-specular), var(--liquid-shadow);
-      contain: layout style; animation: sheet-in var(--t-med) both;
+      animation: sheet-in var(--t-med) both;
     }
     header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 6px 16px; }
     .title-row { display: inline-flex; align-items: center; gap: 8px; }

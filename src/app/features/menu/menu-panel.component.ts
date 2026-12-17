@@ -217,7 +217,7 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
       max-height: calc(100dvh - var(--gutter) - var(--hit) - 8px - var(--stack-h) - 10px); display: flex; flex-direction: column;
       background: var(--liquid-sheet-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
       border: 1px solid var(--liquid-border); border-radius: 26px; box-shadow: var(--liquid-specular), var(--liquid-shadow);
-      color: var(--text-primary); contain: layout style; animation: sheet-in var(--t-med) both;
+      color: var(--text-primary); animation: sheet-in var(--t-med) both;
     }
     .theme-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
     .theme-orb { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--liquid-pill-bg); box-shadow: var(--liquid-specular); }
@@ -275,7 +275,7 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
     .toggle:disabled { opacity: 0.4; cursor: not-allowed; }
 
     .units { display: flex; flex-direction: column; gap: var(--sp-2); }
-    .urow { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-l); }
+    .urow { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); font-size: var(--fs-l); }
     .hint { font-size: var(--fs-xs); color: var(--text-muted); }
 
     .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -297,8 +297,8 @@ const TABS: readonly { id: MenuTab; label: string }[] = [
     .report td { color: var(--text-primary); font-weight: var(--fw-medium); }
 
     @media (max-width: 700px) {
-      .scrim { display: block; position: fixed; inset: 0; z-index: calc(var(--z-panel) - 1); background: var(--scrim); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: sheet-in var(--t-med) both; }
-      .panel { top: auto; right: 6px; left: 6px; bottom: 6px; width: auto; max-height: 84dvh; border-radius: 26px; padding-bottom: env(safe-area-inset-bottom); }
+      .scrim { display: block; position: fixed; inset: 0; z-index: calc(var(--z-panel) - 1); background: rgba(6, 10, 18, 0.72); animation: sheet-in var(--t-med) both; }
+      .panel { top: auto; right: 6px; left: 6px; bottom: 6px; width: auto; max-height: 82dvh; border-radius: 26px; padding-bottom: calc(var(--sp-2) + env(safe-area-inset-bottom)); }
     }
   `]
 })

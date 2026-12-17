@@ -1,6 +1,7 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from 'maplibre-gl';
 import { ForecastGrid, mercatorUnitX, mercatorUnitY } from '../forecast/forecast.model';
 import { ForecastLayerDef, buildPaletteLut } from '../forecast/forecast-layers';
+import { isPhone } from '../ui/device-profile';
 import {
   DEWPOINT_LAPSE_C_PER_M,
   EXPOSURE_MAX,
@@ -59,7 +60,7 @@ export const TERRAIN_MODE_CODE: Record<TerrainMode, number> = {
 const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
-precision lowp sampler2DArray;   // the terrain tiles (GLSL ES 3.00 wants a precision for every sampler type)
+precision highp sampler2DArray;   // exact 16-bit elevation & LULC decoding on mobile GPUs (no lowp quantization)
 uniform sampler2D u_a;
 uniform sampler2D u_b;
 uniform sampler2D u_a2;      // second component (vector layers), time A
@@ -516,13 +517,16 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     if (!gl || this.textures.has(frame.key)) return;
     const maxTextures = this.lite ? 48 : ScalarFieldLayer.MAX_TEXTURES;
     if (this.textures.size >= maxTextures) return;
+    const prevActiveTex = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
     const prevProg = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
     const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
+    gl.activeTexture(gl.TEXTURE0);
     const prevTex0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
     const tex = this.fieldTexture(gl, frame.bitmap);
     this.textures.set(frame.key, tex);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, prevTex0);
+    gl.activeTexture(prevActiveTex);
     gl.bindVertexArray(prevVao);
     gl.useProgram(prevProg);
   }
@@ -744,10 +748,11 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     this.lutFor = def;
   }
 
-  /** Initializes one-time GPU RG16F offscreen decoder so field textures use hardware linear filtering with zero CPU readback. */
+  /** Initializes one-time GPU RG16F offscreen decoder so desktop GPUs use hardware linear filtering with clean GL state; phones keep exact 16-bit RGBA8 lookup to avoid Adreno/Mali half-float FBO artifacts. */
   private ensureDecoder(gl: WebGL2RenderingContext): void {
     if (this.decodeInitDone) return;
     this.decodeInitDone = true;
+    if (isPhone()) return;
     const extHalf = gl.getExtension('EXT_color_buffer_half_float');
     const extFloat = gl.getExtension('EXT_color_buffer_float');
     if (!extHalf && !extFloat) return;
@@ -838,7 +843,16 @@ export class ScalarFieldLayer implements CustomLayerInterface {
       const prevFbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
       const vp = gl.getParameter(gl.VIEWPORT) as Int32Array;
       const wasBlend = gl.isEnabled(gl.BLEND);
+      const wasScissor = gl.isEnabled(gl.SCISSOR_TEST);
+      const wasStencil = gl.isEnabled(gl.STENCIL_TEST);
+      const wasDepth = gl.isEnabled(gl.DEPTH_TEST);
+      const wasCull = gl.isEnabled(gl.CULL_FACE);
       if (wasBlend) gl.disable(gl.BLEND);
+      if (wasScissor) gl.disable(gl.SCISSOR_TEST);
+      if (wasStencil) gl.disable(gl.STENCIL_TEST);
+      if (wasDepth) gl.disable(gl.DEPTH_TEST);
+      if (wasCull) gl.disable(gl.CULL_FACE);
+      gl.colorMask(true, true, true, true);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.decodeFbo);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
@@ -853,6 +867,10 @@ export class ScalarFieldLayer implements CustomLayerInterface {
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, prevFbo);
       gl.viewport(vp[0], vp[1], vp[2], vp[3]);
+      if (wasCull) gl.enable(gl.CULL_FACE);
+      if (wasDepth) gl.enable(gl.DEPTH_TEST);
+      if (wasStencil) gl.enable(gl.STENCIL_TEST);
+      if (wasScissor) gl.enable(gl.SCISSOR_TEST);
       if (wasBlend) gl.enable(gl.BLEND);
       return tex;
     }

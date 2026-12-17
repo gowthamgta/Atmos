@@ -281,7 +281,6 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
       color: var(--text-primary);
       text-shadow: var(--text-halo);
       flex: none;
-      contain: layout style;
       transition: border-color var(--t-fast), box-shadow var(--t-fast);
     }
     .search.open { border-radius: 18px 18px 0 0; }
@@ -317,7 +316,6 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
       box-shadow: var(--liquid-specular), var(--liquid-shadow);
       overflow-y: auto;
       min-height: 0;
-      contain: layout style;
       animation: sheet-in var(--t-med) both;
       pointer-events: auto;
     }
@@ -437,10 +435,11 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
 
     @media (max-width: 700px) {
       .wrap { width: calc(100vw - 2 * var(--gutter)); max-height: calc(100dvh - var(--left-stack-h) - 52px); }
+      .wrap:has(.results) { z-index: calc(var(--z-card) + 12); }
       .searchbox { margin-right: calc(var(--hit) + 8px); }
       .input { font-size: var(--fs-l); }
       /* Sit cleanly below the horizontal quick-layer liquid ribbon on phones */
-      .card { margin-top: 48px; }
+      .card { margin-top: 52px; }
       .card:not(.collapsed) { margin-right: 0; }
       .temp { font-size: 38px; }
       .days { grid-template-columns: repeat(4, 1fr); }

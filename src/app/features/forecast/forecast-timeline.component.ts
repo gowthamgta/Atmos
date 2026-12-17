@@ -81,7 +81,7 @@ export function dayNames(ms: number): { long: string; mid: string; short: string
             </div>
           } @else {
             @if (thumbPct() >= 0) {
-              <div class="playhead" aria-hidden="true" [style.--pct]="thumbPct()" (pointerdown)="beginPlayheadDrag($event, track)">
+              <div class="playhead" aria-hidden="true" [class.near-left]="thumbPct() < 16" [class.near-right]="thumbPct() > 84" [style.--pct]="thumbPct()" (pointerdown)="beginPlayheadDrag($event, track)">
                 <span class="tip" [title]="lead() ?? ''">{{ shortLabel() }}</span>
               </div>
             }
@@ -108,7 +108,6 @@ export function dayNames(ms: number): { long: string; mid: string; short: string
       position: fixed; left: 0; right: 0; bottom: var(--legend-h); height: var(--timeline-h); z-index: 900; display: flex; align-items: stretch;
       background: var(--liquid-bg); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
       border-top: 1px solid var(--liquid-border); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.42), 0 -4px 20px rgba(0, 0, 0, 0.22);
-      contain: layout style;
     }
     .play { flex: none; width: 54px; border: 0; background: transparent; color: var(--text-primary); text-shadow: var(--text-halo); cursor: pointer; display: grid; place-items: center; transition: transform 0.2s var(--spring), color var(--t-fast); }
     .play:hover { color: var(--text-primary); transform: scale(1.08); }
@@ -121,7 +120,7 @@ export function dayNames(ms: number): { long: string; mid: string; short: string
     .day { font-size: 14px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; max-width: 100%; padding: 0 4px; text-shadow: var(--text-halo); }
     .block.weekend .day { color: var(--text-secondary); }
     .day .long, .day .mid { display: none; }
-    @container (max-width: 26px) { .day { display: none; } }          /* a sliver of a day (the run starts late in it): no label */
+    @container (max-width: 36px) { .day { display: none; } }          /* a sliver of a day (the run starts late in it): no label */
     @container (min-width: 64px) { .day .short { display: none; } .day .mid { display: inline; } }
     @container (min-width: 124px) { .day .mid { display: none; } .day .long { display: inline; } }
     .dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
@@ -131,12 +130,14 @@ export function dayNames(ms: number): { long: string; mid: string; short: string
     /* the playhead: a glowing crystal indicator line and liquid glass pill tooltip rising out of the bar */
     .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; left: calc(var(--pct) * 1%); background: rgba(255, 255, 255, 0.9); box-shadow: 0 0 8px var(--glass-glow, rgba(96, 165, 250, 0.6)); pointer-events: none; z-index: 2; }
     .playhead .tip {
-      position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); padding: 4px 13px; border-radius: 14px;
-      background: var(--liquid-active); backdrop-filter: var(--liquid-blur); -webkit-backdrop-filter: var(--liquid-blur);
+      position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 14px;
+      background: var(--liquid-active);
       border: 1px solid rgba(255, 255, 255, 0.56); color: var(--on-accent); box-shadow: var(--liquid-active-shadow);
       font-size: 14px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums;
       pointer-events: auto; cursor: grab; touch-action: none; user-select: none;
     }
+    .playhead.near-left .tip { transform: translateX(-14%); }
+    .playhead.near-right .tip { transform: translateX(-86%); }
     .playhead .tip:active { cursor: grabbing; }
     input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; touch-action: none; }
     .track:has(input:focus-visible) { outline: 2px solid var(--accent-strong); outline-offset: -2px; }

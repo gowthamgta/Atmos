@@ -62,7 +62,7 @@ ${steps}
 const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
-precision lowp sampler2DArray;   // the terrain tiles (GLSL ES 3.00 wants a precision for every sampler type)
+precision highp sampler2DArray;   // exact 16-bit elevation & LULC decoding on mobile GPUs
 uniform sampler2D u_field;   // R8: intensity / ${RADAR_FIELD_MAX}
 uniform sampler2D u_fade;    // R8: how fully each pixel is drawn (1: in full; less where the echo is older than another radar's scan there)
 uniform vec4 u_box;          // mercator x0 and x1 of the mosaic (its west and east edges); y0, y1 unused

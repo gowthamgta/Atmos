@@ -77,7 +77,7 @@ const FRESHNESS_LABEL: Record<string, string> = {
   `,
   styles: [`
     :host { display: contents; }
-    .panel { position: fixed; left: 12px; bottom: calc(var(--bars-h) + 12px); z-index: 900; width: min(300px, calc(100vw - 24px)); padding: 12px 14px; color: var(--text-primary); font-family: var(--font-body); font-size: 12px; max-height: calc(100dvh - var(--bars-h) - 12px - var(--gutter) - 46px - 52px); overflow-y: auto; }
+    .panel { position: fixed; left: 12px; bottom: calc(var(--bars-h) + 12px); z-index: 900; width: min(300px, calc(100vw - 24px)); padding: 12px 14px; background: var(--liquid-sheet-bg); color: var(--text-primary); font-family: var(--font-body); font-size: 12px; max-height: calc(100dvh - var(--bars-h) - 12px - var(--gutter) - 46px - 52px); overflow-y: auto; }
     header { display: flex; align-items: center; gap: 10px; }
     .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: none; flex: none; }
     .heading { flex: 1; min-width: 0; }
@@ -148,7 +148,7 @@ const FRESHNESS_LABEL: Record<string, string> = {
     .aloft-note { margin: 6px 0 0; font-size: var(--fs-xs); line-height: 1.35; color: var(--text-muted); }
     .bar { height: 7px; border-radius: 4px; background: linear-gradient(to right, #241898 0%, #0e609a 14%, #02998f 28%, #3ecd7d 42%, #afd42c 55%, #ebcf16 64%, #f19f21 76%, #cd5846 88%, #91126a 100%); }
     .scale { display: flex; justify-content: space-between; margin-top: 3px; font-size: var(--fs-xs); color: var(--text-secondary); }
-    @media (max-width: 700px) { .panel { width: min(260px, calc(100vw - 24px)); } }
+    @media (max-width: 700px) { .panel { width: min(280px, calc(100vw - 24px)); bottom: calc(var(--bars-h) + 38px); } }
   `]
 })
 export class RadarPanelComponent {

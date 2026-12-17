@@ -147,7 +147,7 @@ const COMPARE_TABS: readonly { id: CompareVar; label: string }[] = [
       border: 1px solid var(--liquid-border);
       border-radius: 24px;
       box-shadow: var(--liquid-specular), var(--liquid-shadow);
-      color: var(--text-primary); contain: layout style; animation: sheet-in var(--t-med) both;
+      color: var(--text-primary); animation: sheet-in var(--t-med) both;
     }
     /* name | the two choices | tools, in one row when there is room; the choices drop under the name when there is not */
     .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }

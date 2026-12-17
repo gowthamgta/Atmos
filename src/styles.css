@@ -224,12 +224,13 @@
   }
 }
 
-/* A touch screen: controls are 44 px (the least a finger hits reliably) */
+/* A touch screen: controls are 44 px (the least a finger hits reliably), and lighter backdrop blur prevents Android compositor tearing over live WebGL */
 @media (pointer: coarse) {
   :root {
     --hit: 44px;
     /* the colour bar holds two buttons (the unit and "about this layer"): taller, so a finger can hit them */
     --legend-h: 34px;
+    --liquid-blur: blur(6px) saturate(1.25);
   }
 }
 
@@ -299,7 +300,6 @@ button {
   border: 1px solid var(--liquid-border);
   border-radius: var(--radius-l);
   box-shadow: var(--liquid-specular), var(--liquid-shadow);
-  contain: layout style;
 }
 .glass-panel-solid {
   background: var(--liquid-sheet-bg);

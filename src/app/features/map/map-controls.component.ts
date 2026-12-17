@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { ForecastStateService } from '../../core/forecast/forecast-state.service';
 import { MapHostService } from '../../core/ui/map-host.service';
+import { PanelService } from '../../core/ui/panel.service';
 import { IconComponent } from '../../shared/icon.component';
 import { ModelPillComponent } from '../models/model-pill.component';
 
@@ -12,7 +13,7 @@ import { ModelPillComponent } from '../models/model-pill.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IconComponent, ModelPillComponent],
   template: `
-    <div class="stack">
+    <div class="stack" [class.modal-open]="panels.open() === 'models'">
       <div class="zoom" role="group" aria-label="Zoom controls">
         <button type="button" (click)="mapHost.zoomIn()" aria-label="Zoom in" title="Zoom in (+)">
           <app-icon name="plus" [size]="17" />
@@ -40,6 +41,7 @@ import { ModelPillComponent } from '../models/model-pill.component';
       gap: 8px;
       pointer-events: none;
     }
+    .stack.modal-open { z-index: var(--z-panel); }
     .stack > * { pointer-events: auto; }
     .zoom {
       display: flex;
@@ -51,7 +53,6 @@ import { ModelPillComponent } from '../models/model-pill.component';
       -webkit-backdrop-filter: var(--liquid-blur);
       border: 1px solid var(--liquid-border);
       box-shadow: var(--liquid-specular), var(--liquid-shadow);
-      contain: layout style;
     }
     .zoom button {
       display: grid;
@@ -73,6 +74,10 @@ import { ModelPillComponent } from '../models/model-pill.component';
       margin: 1px 7px;
       background: var(--line);
     }
+    @media (max-width: 700px) {
+      /* Sit cleanly above the floating timeline playhead tooltip pill on narrow phones */
+      .stack { bottom: calc(var(--stack-h) + 38px); }
+    }
     @media (pointer: coarse) {
       .zoom { display: none; }
     }
@@ -81,4 +86,5 @@ import { ModelPillComponent } from '../models/model-pill.component';
 export class MapControlsComponent {
   protected readonly state = inject(ForecastStateService);
   protected readonly mapHost = inject(MapHostService);
+  protected readonly panels = inject(PanelService);
 }

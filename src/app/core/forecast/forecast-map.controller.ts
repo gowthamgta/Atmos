@@ -206,10 +206,10 @@ export class ForecastMapController {
       el.className = 'forecast-pin';
       el.style.cssText =
         'position:relative;width:14px;height:14px;border-radius:50%;background:#0ea5e9;border:2px solid #fff;box-shadow:0 0 0 3px rgba(56,189,248,.45),0 2px 6px rgba(0,0,0,.6);pointer-events:none;';
-      // the value of the layer at the pin, in a translucent crystal glass pill to its right
+      // the value of the layer at the pin, in a translucent crystal glass pill clamped cleanly inside the viewport
       const label = document.createElement('span');
       label.style.cssText =
-        'position:absolute;left:20px;top:50%;transform:translateY(-50%);padding:3px 11px;border-radius:14px;background:rgba(12,20,34,.42);backdrop-filter:blur(8px) saturate(1.3);-webkit-backdrop-filter:blur(8px) saturate(1.3);border:1px solid rgba(255,255,255,.38);color:#fff;font:600 13px -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;white-space:nowrap;box-shadow:inset 1px 1px 0 rgba(255,255,255,.5),0 6px 18px rgba(0,0,0,.36);text-shadow:0 1px 2px rgba(0,0,0,.6);font-variant-numeric:tabular-nums;';
+        'position:absolute;left:18px;top:50%;transform:translateY(-50%);padding:3px 11px;border-radius:14px;background:rgba(12,20,34,.52);backdrop-filter:blur(6px) saturate(1.25);-webkit-backdrop-filter:blur(6px) saturate(1.25);border:1px solid rgba(255,255,255,.38);color:#fff;font:600 13px -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:inset 1px 1px 0 rgba(255,255,255,.5),0 6px 18px rgba(0,0,0,.36);text-shadow:0 1px 2px rgba(0,0,0,.6);font-variant-numeric:tabular-nums;';
       el.appendChild(label);
       this.pinLabel = label;
       this.marker = new (maplibre().Marker)({ element: el }).setLngLat([sel.lon, sel.lat]).addTo(this.map);
@@ -225,9 +225,13 @@ export class ForecastMapController {
       }
       this.pinLabel.textContent = text;
       this.pinLabel.style.display = text ? '' : 'none';
-      const nearRight = this.map.project([sel.lon, sel.lat]).x > this.map.getCanvas().clientWidth - 220;
-      this.pinLabel.style.left = nearRight ? 'auto' : '20px';
-      this.pinLabel.style.right = nearRight ? '20px' : 'auto';
+      const vw = this.map.getCanvas().clientWidth;
+      const px = this.map.project([sel.lon, sel.lat]).x;
+      const nearRight = vw > 520 ? px > vw - 220 : px > vw * 0.54;
+      const room = nearRight ? px - 26 : vw - px - 26;
+      this.pinLabel.style.maxWidth = `${Math.max(110, Math.floor(room))}px`;
+      this.pinLabel.style.left = nearRight ? 'auto' : '18px';
+      this.pinLabel.style.right = nearRight ? '18px' : 'auto';
     }
   }
 

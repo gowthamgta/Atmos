@@ -408,6 +408,7 @@ export class TerrainTileGpu {
         return;
       }
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.tileTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);

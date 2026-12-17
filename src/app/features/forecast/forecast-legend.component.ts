@@ -76,17 +76,17 @@ export function shortUnit(unit: string): string {
   `,
   styles: [`
     :host { display: contents; --tick-bg: rgba(10, 18, 30, 0.62); }
-    .legend { position: fixed; left: 0; right: 0; bottom: 0; height: var(--legend-h); z-index: 910; background: var(--surface-0); contain: layout style; }
+    .legend { position: fixed; left: 0; right: 0; bottom: 0; height: var(--legend-h); z-index: 910; background: var(--surface-0); }
     .bar { position: relative; height: 100%; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28); }
     .unit {
       position: absolute; left: 4px; top: 2px; bottom: 2px; z-index: 1; min-width: var(--hit); padding: 0 12px 0 10px;
       border: 1px solid rgba(255, 255, 255, 0.36); border-radius: 12px;
-      background: rgba(12, 20, 32, 0.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      background: rgba(12, 20, 32, 0.56);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
       font-size: var(--fs-xs); font-weight: var(--fw-strong); letter-spacing: 0.02em; cursor: pointer; white-space: nowrap; max-width: 40vw; overflow: hidden; text-overflow: ellipsis;
       transition: transform 0.18s var(--spring), background var(--t-fast);
     }
-    .unit:not(:disabled):hover { background: rgba(12, 20, 32, 0.62); transform: scale(1.03); }
+    .unit:not(:disabled):hover { background: rgba(12, 20, 32, 0.72); transform: scale(1.03); }
     .unit:disabled { cursor: default; }
     .tick {
       position: absolute; top: 50%; left: clamp(64px, calc(var(--p) * 1%), calc(100% - 52px)); transform: translate(-50%, -50%); padding: 1px 7px; border-radius: 10px;
@@ -95,7 +95,7 @@ export function shortUnit(unit: string): string {
     .about {
       position: absolute; right: 4px; top: 2px; bottom: 2px; z-index: 1; display: grid; place-items: center; width: max(30px, calc(var(--hit) - 4px)); padding: 0;
       border: 1px solid rgba(255, 255, 255, 0.36); border-radius: 50%;
-      background: rgba(12, 20, 32, 0.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      background: rgba(12, 20, 32, 0.56);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45); color: #fff; cursor: pointer;
       transition: transform 0.18s var(--spring), background var(--t-fast);
     }
