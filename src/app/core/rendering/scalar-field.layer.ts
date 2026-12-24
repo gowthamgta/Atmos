@@ -408,7 +408,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
   private uniforms: Uniforms = {};
   private readonly textures = new Map<string, WebGLTexture>(); // insertion order = LRU order
   private readonly lutCache = new Map<string, Uint8Array>();
-  private static readonly MAX_TEXTURES = 64;
+  private static readonly MAX_TEXTURES = 160;
   private decodeInitDone = false;
   private hwLinear = false;
   private decodeProg: WebGLProgram | null = null;
@@ -511,12 +511,29 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     this.map?.triggerRepaint();
   }
 
-  /** Pre-uploads a decoded field bitmap onto the GPU cache outside render() so the first switch to that layer is instant. */
-  preuploadFrame(frame: FieldFrame): void {
+  private get maxTextures(): number {
+    return this.lite ? 96 : ScalarFieldLayer.MAX_TEXTURES;
+  }
+
+  /** Pre-uploads a decoded field bitmap onto the GPU cache outside render() so switching layers or timeline steps is instant. */
+  preuploadFrame(frame: FieldFrame, evictOldest = false): void {
     const gl = this.gl;
     if (!gl || this.textures.has(frame.key)) return;
-    const maxTextures = this.lite ? 48 : ScalarFieldLayer.MAX_TEXTURES;
-    if (this.textures.size >= maxTextures) return;
+    if (this.textures.size >= this.maxTextures) {
+      if (!evictOldest) return;
+      const inUse = [this.frameA, this.frameB, this.frameA2, this.frameB2];
+      while (this.textures.size >= this.maxTextures) {
+        let evicted = false;
+        for (const key of this.textures.keys()) {
+          if (inUse.some(f => f?.key === key)) continue;
+          gl.deleteTexture(this.textures.get(key)!);
+          this.textures.delete(key);
+          evicted = true;
+          break;
+        }
+        if (!evicted) return;
+      }
+    }
     const prevActiveTex = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
     const prevProg = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
     const prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null;
@@ -910,7 +927,7 @@ export class ScalarFieldLayer implements CustomLayerInterface {
     const tex = this.fieldTexture(gl, frame.bitmap);
     this.textures.set(frame.key, tex);
     const inUse = [this.frameA, this.frameB, this.frameA2, this.frameB2];
-    const maxTextures = this.lite ? 48 : ScalarFieldLayer.MAX_TEXTURES;
+    const maxTextures = this.maxTextures;
     while (this.textures.size > maxTextures) {
       const oldest = this.textures.keys().next().value as string;
       if (inUse.some(f => f?.key === oldest)) break;

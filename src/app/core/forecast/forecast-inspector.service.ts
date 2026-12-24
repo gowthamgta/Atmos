@@ -125,16 +125,36 @@ export class ForecastInspectorService {
   private request(onlyTime: boolean): void {
     const interval = this.state.playing() ? PLAY_INTERVAL_MS : this.detail() ? DETAIL_INTERVAL_MS : SCRUB_INTERVAL_MS;
     const due = this.lastRunAt + interval - performance.now();
-    if (!onlyTime || due <= 0) {
+    if (!onlyTime) {
       this.cancelPending();
       this.run();
-    } else if (this.timer === null) {
-      // one trailing run is enough: it reads the time as it is when it runs
+      return;
+    }
+    // During rapid scrubbing over uncached hours, defer background multi-var card downloads until the user pauses (~360 ms).
+    const settleDelay = this.allSummaryVarsCached() ? Math.max(0, due) : Math.max(360, due);
+    if (settleDelay <= 0) {
+      this.cancelPending();
+      this.run();
+    } else {
+      this.cancelPending();
       this.timer = setTimeout(() => {
         this.timer = null;
         this.run();
-      }, due);
+      }, settleDelay);
     }
+  }
+
+  private allSummaryVarsCached(): boolean {
+    if (typeof this.loader.peekSilent !== 'function' || this.detail()) return true;
+    const manifest = this.catalog.manifest();
+    const time = this.state.timeMs();
+    const times = this.catalog.validTimes();
+    if (!manifest || time === null || times.length === 0) return true;
+    const { a, b } = bracketSteps(times, time);
+    const hA = manifest.steps[a].h;
+    const hB = manifest.steps[b].h;
+    const wanted = summaryVars(this.state.activeLayer());
+    return wanted.every(id => !manifest.vars[id] || (this.loader.peekSilent(id, hA) !== null && this.loader.peekSilent(id, hB) !== null));
   }
 
   private cancelPending(): void {
@@ -239,7 +259,7 @@ export class ForecastInspectorService {
           const s = bracketSteps(times, t);
           const h1 = manifest.steps[s.a].h;
           const h2 = manifest.steps[s.b].h;
-          const [x, y] = await Promise.all([this.loader.get('raintot', h1), this.loader.get('raintot', h2)]);
+          const [x, y] = await Promise.all([this.loader.get('raintot', h1, 'low'), this.loader.get('raintot', h2, 'low')]);
           if (!x || !y) return NaN;
           return blendTime(
             sampleRg16Bitmap(x, stepGrid(manifest, h1), lat, sampleLon, totalInfo.min, totalInfo.max),

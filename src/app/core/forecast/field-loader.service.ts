@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import { isPhone } from '../ui/device-profile';
 import { blendFields, encodeFieldBitmap } from './derived-fields';
 import { decodeFieldBitmap, isEmptyFieldBitmap } from './field-decode';
 import { ForecastCatalogService } from './forecast-catalog.service';
@@ -23,8 +24,8 @@ const RETRY_PAUSE_MS = 400;
 /** Downloads and caches decoded-on-GPU field images (ImageBitmaps of the rg16 PNGs). */
 @Injectable({ providedIn: 'root' })
 export class FieldLoaderService {
-  private static readonly MAX_CACHED = 96; // ~390 KB each once decoded (296 x 326 cells x 4 bytes), so about 37 MB at most
-  private static readonly MAX_BYTES = 240 * 1024 * 1024; // ~240 MB bitmap budget alongside GPU WebGL textures
+  private static maxCached(): number { return isPhone() ? 160 : 260; }
+  private static maxBytes(): number { return (isPhone() ? 160 : 320) * 1024 * 1024; }
 
   private readonly catalog = inject(ForecastCatalogService);
   private readonly cache = new Map<string, ImageBitmap>();
@@ -40,6 +41,14 @@ export class FieldLoaderService {
   /** Cache key; includes model, run and build so a new run, a rebuilt run or another model never reuses old pixels. */
   static key(model: string, run: string, varId: string, stepHour: number, build = ''): string {
     return `${model}/${run}${build ? `.${build}` : ''}/${varId}/${stepHour}`;
+  }
+
+  /** Synchronous non-LRU lookup (null if not yet downloaded): scans timeline steps without disturbing LRU order. */
+  peekSilent(varId: string, stepHour: number): ImageBitmap | null {
+    const manifest = this.catalog.manifest();
+    if (!manifest) return null;
+    const key = FieldLoaderService.key(manifest.model, manifest.run, varId, stepHour, manifest.build);
+    return this.cache.get(key) ?? null;
   }
 
   /** Synchronous cache hit lookup (null if not yet downloaded): lets layer switches and playback paint on the exact current frame. */
@@ -88,9 +97,9 @@ export class FieldLoaderService {
     return pending;
   }
 
-  /** Warm the cache; failures are ignored. */
-  prefetch(varId: string, stepHours: number[]): void {
-    for (const h of stepHours) this.get(varId, h).catch(() => undefined);
+  /** Warm the cache at background ('low') or explicit priority; failures are ignored. */
+  prefetch(varId: string, stepHours: number[], priority: 'high' | 'auto' | 'low' = 'low'): void {
+    for (const h of stepHours) this.get(varId, h, priority).catch(() => undefined);
   }
 
   private emptyKey(manifest: ForecastManifest, varId: string): string {
@@ -167,7 +176,9 @@ export class FieldLoaderService {
   }
 
   private evict(): void {
-    while (this.cache.size > FieldLoaderService.MAX_CACHED || (this.cache.size > 6 && this.cachedBytes() > FieldLoaderService.MAX_BYTES)) {
+    const maxCount = FieldLoaderService.maxCached();
+    const maxBytes = FieldLoaderService.maxBytes();
+    while (this.cache.size > maxCount || (this.cache.size > 6 && this.cachedBytes() > maxBytes)) {
       const oldest = this.cache.keys().next().value as string;
       // Do not call .close() here: an active render frame or decoder may still hold this ImageBitmap reference; let GC reclaim it safely.
       this.cache.delete(oldest);

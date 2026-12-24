@@ -8,6 +8,13 @@ const IST = 'Asia/Kolkata';
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const IST_OFFSET_MS = 5.5 * HOUR_MS;
+const DAY_NUM_FMT = new Intl.DateTimeFormat('en-IN', { timeZone: IST, day: 'numeric' });
+const WEEKDAY_LONG_FMT = new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'long' });
+const WEEKDAY_SHORT_FMT = new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'short' });
+const WEEKDAY_NARROW_FMT = new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'narrow' });
+const TIME_LABEL_DAY_FMT = new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'short', day: 'numeric', month: 'short' });
+const TIME_LABEL_CLOCK_FMT = new Intl.DateTimeFormat('en-IN', { timeZone: IST, hour: '2-digit', minute: '2-digit', hour12: false });
+const SHORT_LABEL_DAY_FMT = new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'short', day: 'numeric' });
 
 /** Epoch ms of a run id like 20261010T00Z (null when it does not parse). */
 export function runStartMs(run: string): number | null {
@@ -36,9 +43,8 @@ export function isWeekendIst(dayStartMs: number): boolean {
 
 /** The names of an IST day in three lengths, for the widths a block can have: "Monday 12", "Mon 12", "M 12". */
 export function dayNames(ms: number): { long: string; mid: string; short: string } {
-  const at = (opt: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-IN', { timeZone: IST, ...opt }).format(ms);
-  const date = at({ day: 'numeric' });
-  return { long: `${at({ weekday: 'long' })} ${date}`, mid: `${at({ weekday: 'short' })} ${date}`, short: `${at({ weekday: 'narrow' })} ${date}` };
+  const date = DAY_NUM_FMT.format(ms);
+  return { long: `${WEEKDAY_LONG_FMT.format(ms)} ${date}`, mid: `${WEEKDAY_SHORT_FMT.format(ms)} ${date}`, short: `${WEEKDAY_NARROW_FMT.format(ms)} ${date}` };
 }
 
 /**
@@ -185,17 +191,14 @@ export class ForecastTimelineComponent {
   protected readonly timeLabel = computed(() => {
     const t = this.state.timeMs();
     if (t === null) return '';
-    const day = new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'short', day: 'numeric', month: 'short' }).format(t);
-    const time = new Intl.DateTimeFormat('en-IN', { timeZone: IST, hour: '2-digit', minute: '2-digit', hour12: false }).format(t);
-    return `${day} · ${time} IST`;
+    return `${TIME_LABEL_DAY_FMT.format(t)} · ${TIME_LABEL_CLOCK_FMT.format(t)} IST`;
   });
 
   /** The playhead tooltip: day, number and hour ("Thu 15 · 11 AM"). */
   protected readonly shortLabel = computed(() => {
     const t = this.state.timeMs();
     if (t === null) return '';
-    const day = new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'short', day: 'numeric' }).format(t);
-    return `${day} · ${istHourLabel(t)}`;
+    return `${SHORT_LABEL_DAY_FMT.format(t)} · ${istHourLabel(t)}`;
   });
 
   /** Lead time of the model run ("T+06 h"), when the run id is known. */
