@@ -18,6 +18,24 @@ test.describe('the app', () => {
     await expect(page.locator('app-radar-panel section')).toHaveCount(0);
   });
 
+  test('offers retry when the satellite frame fails and requests the feed again', async ({ page }) => {
+    let requests = 0;
+    await page.route('**/atmos-satellite/**/index.json*', route => {
+      requests++;
+      return route.fulfill({
+        headers: { 'access-control-allow-origin': '*' },
+        json: { frames: [{ time: new Date().toISOString(), files: { rgb: 'broken.webp', data: 'data.png' } }] },
+      });
+    });
+    await page.route('**/broken.webp', route => route.abort());
+    await page.goto('/#l=satellite');
+    const retry = page.getByRole('button', { name: 'Retry satellite' });
+    await expect(retry).toBeVisible();
+    const before = requests;
+    await retry.click();
+    await expect.poll(() => requests).toBeGreaterThan(before);
+  });
+
   test('is installable: manifest and icon are served', async ({ request }) => {
     const manifest = await (await request.get('/manifest.webmanifest')).json();
     expect(manifest.name).toBe('Kralveth Weather');

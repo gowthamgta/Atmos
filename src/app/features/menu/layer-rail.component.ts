@@ -22,7 +22,6 @@ const RAIL: readonly RailItem[] = [
   { id: 'satellite', label: 'Satellite', short: 'Satellite', icon: 'satellite', observed: 'satellite' },
   { id: 'wind', label: 'Wind', short: 'Wind', icon: 'wind', layerId: 'wind' },
   { id: 'temp', label: 'Temperature', short: 'Temp', icon: 'thermometer', layerId: 'temp' },
-  { id: 'rain', label: 'Rain', short: 'Rain', icon: 'rain', layerId: 'rain' },
   { id: 'cape', label: 'Thunderstorms', short: 'Storms', icon: 'bolt', layerId: 'cape' },
 ];
 
@@ -84,7 +83,7 @@ const RAIL: readonly RailItem[] = [
       flex-direction: column;
       gap: 6px;
       padding: 5px;
-      border-radius: calc(var(--hit) / 2 + 5px);
+      border-radius: 14px;
       background: var(--liquid-bg);
       backdrop-filter: var(--liquid-blur);
       -webkit-backdrop-filter: var(--liquid-blur);
@@ -104,7 +103,7 @@ const RAIL: readonly RailItem[] = [
       height: var(--hit);
       padding: 0;
       border: 0;
-      border-radius: 50%;
+      border-radius: 9px;
       background: transparent;
       color: var(--text-primary);
       text-shadow: var(--text-halo);
@@ -116,14 +115,14 @@ const RAIL: readonly RailItem[] = [
       place-items: center;
       width: 100%;
       height: 100%;
-      border-radius: 50%;
+      border-radius: 9px;
       border: 1px solid var(--liquid-border-soft);
       background: var(--liquid-pill-bg);
       box-shadow: var(--liquid-specular);
       transition: transform 0.2s var(--spring), background var(--t-fast), color var(--t-fast), box-shadow var(--t-fast);
     }
     .chip-txt { display: none; }
-    .item:hover:not(:disabled) .dot {
+    .item:hover:not(:disabled):not(.active) .dot {
       background: var(--liquid-pill-hover);
       transform: scale(1.06);
     }
@@ -173,6 +172,39 @@ const RAIL: readonly RailItem[] = [
     }
 
     .dot { border-color: transparent; }
+    @media (min-width: 1000px) and (min-height: 740px) {
+      .dock { gap: 2px; }
+      .item {
+        width: 68px;
+        height: 49px;
+        flex-direction: column;
+        gap: 4px;
+        text-shadow: none;
+      }
+      .item .dot, .item.active .dot, .item:hover:not(:disabled):not(.active) .dot {
+        width: auto;
+        height: auto;
+        background: transparent;
+        border: none;
+        box-shadow: none;
+      }
+      .label { display: none; }
+      .chip-txt { display: block; font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+      .item:hover:not(:disabled) { background: var(--surface-3); }
+      .item.active, .item.active:hover {
+        background: var(--liquid-active);
+        color: var(--on-accent);
+        box-shadow: var(--liquid-active-shadow);
+      }
+    }
+    @media (min-width: 701px) and (max-height: 620px) {
+      .rail {
+        max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--gutter) - var(--hit) - var(--stack-h) - 24px);
+      }
+      .dock { overflow-y: auto; scrollbar-width: thin; }
+      .item { flex-shrink: 0; }
+      .label { display: none; }
+    }
     @media (max-width: 700px) {
       /* On mobile: horizontal readable crystal liquid pill ribbon under the search bar so the coastline & map stay clear */
       .rail {
@@ -186,20 +218,22 @@ const RAIL: readonly RailItem[] = [
         flex: 1;
         min-width: 0;
         flex-direction: row;
-        gap: 5px;
+        gap: 2px;
         padding: 3px;
-        border-radius: 22px;
+        border-radius: 13px;
         overflow-x: auto;
+        scroll-snap-type: x proximity;
         scrollbar-width: none;
       }
       .dock::-webkit-scrollbar { display: none; }
       .item {
         flex: none;
+        scroll-snap-align: start;
         width: auto;
         height: 34px;
-        padding: 0 12px 0 10px;
+        padding: 0 9px;
         gap: 6px;
-        border-radius: 17px;
+        border-radius: 10px;
         border: 1px solid transparent;
       }
       .dot {
@@ -249,7 +283,7 @@ export class LayerRailComponent {
     return RAIL.map(raw => {
       const layer = raw.layerId ? this.state.layers.find(l => l.id === raw.layerId) : undefined;
       const active = raw.observed ? obsActive(raw.observed) : activeLayer === raw.layerId;
-      const disabled = !!layer && !layerAvailableAt(layer, 'surface', vars);
+      const disabled = !!raw.layerId && (!layer || !layerAvailableAt(layer, 'surface', vars));
       return { id: raw.id, label: raw.label, short: raw.short, icon: raw.icon, active, disabled, raw };
     });
   });

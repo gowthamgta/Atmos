@@ -14,9 +14,9 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 34px;
+  height: var(--hit);
   padding: 0 13px 0 10px;
-  border-radius: 17px;
+  border-radius: 11px;
   background: var(--liquid-bg);
   backdrop-filter: var(--liquid-blur);
   -webkit-backdrop-filter: var(--liquid-blur);
@@ -48,7 +48,7 @@
 }
 
 .brand-accent {
-  color: #0891b2;
+  color: #03678c;
 }
 
 :host-context([data-theme='dark']) .brand-accent {
@@ -64,7 +64,7 @@
   place-items: center;
   width: var(--hit);
   height: var(--hit);
-  border-radius: 50%;
+  border-radius: 11px;
   border: 1px solid var(--liquid-border);
   background: var(--liquid-bg);
   backdrop-filter: var(--liquid-blur);
@@ -92,7 +92,7 @@
   box-shadow: var(--liquid-active-shadow);
 }
 
-@media (max-width: 700px) {
+@media (max-width: 920px) {
   .brand {
     display: none;
   }

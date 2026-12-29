@@ -48,7 +48,8 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
         </header>
 
         @if (failed()) {
-          <p class="msg">The satellite service did not answer. It will try again in a few minutes.</p>
+          <p class="msg">Satellite imagery is unavailable. Automatic retry in a few minutes.</p>
+          <button class="retry" type="button" (click)="sat.load()">Retry satellite</button>
         } @else {
           <div class="channel" role="group" aria-label="Satellite">
             @for (s of ownSatellites; track s.id) {
@@ -180,6 +181,15 @@ const MEASURED_MARKS = [0, -20, -40, -60].map(t => ({ label: `${t}°`, left: ((2
     .scan { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 10px 0 6px; color: var(--text-secondary); }
     .age { font-weight: 600; color: var(--text-primary); }
     .ends { display: flex; justify-content: space-between; font-size: var(--fs-xs); color: var(--text-muted); margin-top: 2px; }
+    .retry {
+      min-height: var(--hit);
+      padding: 0 12px;
+      border: 0;
+      border-radius: var(--radius-s);
+      background: var(--accent);
+      color: var(--on-accent);
+      cursor: pointer;
+    }
     .loading, .msg { margin: 6px 0 0; color: var(--text-secondary); font-size: 11px; }
     .label { display: block; color: var(--text-muted); font-size: 11px; margin-bottom: 4px; }
     .value { color: var(--text-primary); float: right; font-weight: 600; }

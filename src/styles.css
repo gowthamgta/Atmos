@@ -26,24 +26,24 @@
   --surface-2: rgba(24, 33, 49, 0.86);
   --surface-3: rgba(255, 255, 255, 0.09);
   --surface-4: rgba(255, 255, 255, 0.16);
-  --surface-solid: #1e2738;
+  --surface-solid: #102331;
   --scrim: rgba(8, 12, 20, 0.56);
 
-  /* Crystal Optical Liquid Glass Chrome (background-adaptive refraction with 60 FPS GPU-light blur) */
-  --liquid-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.22) 0%, var(--glass-tint, rgba(255, 255, 255, 0.06)) 50%, rgba(255, 255, 255, 0.14) 100%), rgba(12, 20, 32, 0.22);
-  --liquid-sheet-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.18) 0%, var(--glass-tint, rgba(255, 255, 255, 0.06)) 48%, rgba(255, 255, 255, 0.12) 100%), rgba(10, 17, 29, 0.56);
-  --liquid-bg-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.30) 0%, var(--glass-tint, rgba(255, 255, 255, 0.10)) 52%, rgba(255, 255, 255, 0.20) 100%), rgba(16, 26, 42, 0.34);
-  --liquid-pill-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.18) 0%, var(--glass-tint, rgba(255, 255, 255, 0.04)) 55%, rgba(255, 255, 255, 0.11) 100%);
-  --liquid-pill-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.28) 0%, var(--glass-tint, rgba(255, 255, 255, 0.08)) 55%, rgba(255, 255, 255, 0.18) 100%);
-  --liquid-active: linear-gradient(155deg, rgba(255, 255, 255, 0.34) 0%, var(--glass-active, rgba(37, 99, 235, 0.56)) 46%, var(--glass-active, rgba(37, 99, 235, 0.72)) 100%), rgba(15, 23, 42, 0.36);
-  --liquid-active-shadow: inset 1px 1.5px 1px rgba(255, 255, 255, 0.72), inset -1px -1px 1px rgba(255, 255, 255, 0.34), 0 4px 18px var(--glass-glow, rgba(56, 189, 248, 0.42));
-  --liquid-border: rgba(255, 255, 255, 0.36);
-  --liquid-border-soft: rgba(255, 255, 255, 0.24);
-  --liquid-specular: inset 1.25px 1.5px 1px rgba(255, 255, 255, 0.64), inset -1px -1.25px 1px rgba(255, 255, 255, 0.28), inset 0 8px 18px -8px rgba(255, 255, 255, 0.22), inset 0 -10px 18px -10px rgba(0, 0, 0, 0.26);
+  /* Shared map controls inherit the active theme and a subtle layer tint */
+  --liquid-bg: color-mix(in srgb, var(--surface-solid) 91%, var(--glass-tint, transparent));
+  --liquid-sheet-bg: color-mix(in srgb, var(--surface-solid) 97%, transparent);
+  --liquid-bg-hover: var(--surface-solid);
+  --liquid-pill-bg: var(--surface-3);
+  --liquid-pill-hover: var(--surface-4);
+  --liquid-active: color-mix(in srgb, var(--accent) 82%, var(--glass-active, var(--accent)));
+  --liquid-active-shadow: inset 0 1px 0 #ffffff30, 0 2px 5px #061b3026;
+  --liquid-border: var(--line);
+  --liquid-border-soft: var(--line);
+  --liquid-specular: inset 0 1px 0 #ffffff0d;
   --liquid-orb: radial-gradient(circle at 32% 28%, #ffffff 0%, rgba(235, 246, 255, 0.92) 55%, rgba(190, 224, 248, 0.72) 100%);
-  --liquid-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.38), 0 2px 8px rgba(0, 0, 0, 0.18);
+  --liquid-shadow: 0 2px 4px #0315241a, 0 8px 24px -8px #03152452;
   --liquid-blur: blur(9px) saturate(1.38);
-  --spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --spring: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* Lines */
   --line: rgba(255, 255, 255, 0.13);
@@ -55,7 +55,7 @@
   --text-muted: rgba(226, 232, 240, 0.66);
 
   /* Accent (blue): the layer, the time and the main button. Crisp white text on blue passes WCAG AA (>5.1:1) */
-  --accent: #2563eb;
+  --accent: #03678c;
   --accent-strong: #60a5fa;
   --accent-soft: rgba(37, 99, 235, 0.22);
   --accent-line: rgba(96, 165, 250, 0.7);
@@ -167,25 +167,14 @@
   --surface-3: rgba(15, 23, 42, 0.06);
   --surface-4: rgba(15, 23, 42, 0.12);
   --surface-solid: #ffffff;
-  --liquid-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.80) 0%, var(--glass-tint, rgba(236, 245, 255, 0.42)) 52%, rgba(255, 255, 255, 0.68) 100%), rgba(240, 247, 255, 0.46);
-  --liquid-sheet-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.84) 0%, rgba(240, 247, 255, 0.64) 55%, rgba(255, 255, 255, 0.76) 100%);
-  --liquid-bg-hover: linear-gradient(145deg, rgba(255, 255, 255, 0.92) 0%, var(--glass-tint, rgba(244, 249, 255, 0.56)) 52%, rgba(255, 255, 255, 0.82) 100%);
-  --liquid-pill-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.64) 0%, var(--glass-tint, rgba(255, 255, 255, 0.26)) 55%, rgba(255, 255, 255, 0.48) 100%);
-  --liquid-pill-hover: linear-gradient(155deg, rgba(255, 255, 255, 0.86) 0%, var(--glass-tint, rgba(255, 255, 255, 0.42)) 55%, rgba(255, 255, 255, 0.68) 100%);
-  --liquid-active: linear-gradient(155deg, rgba(255, 255, 255, 0.30) 0%, var(--glass-active, rgba(37, 99, 235, 0.76)) 52%, rgba(15, 30, 60, 0.32) 100%), rgba(15, 23, 42, 0.46);
-  --liquid-active-shadow: inset 1px 1.5px 1px rgba(255, 255, 255, 0.78), inset -1px -1px 1px rgba(255, 255, 255, 0.32), 0 4px 16px var(--glass-glow, rgba(37, 99, 235, 0.34));
-  --liquid-border: rgba(255, 255, 255, 0.84);
-  --liquid-border-soft: rgba(255, 255, 255, 0.58);
-  --liquid-specular: inset 1.25px 1.5px 1px rgba(255, 255, 255, 0.96), inset -1px -1.25px 1px rgba(255, 255, 255, 0.66), inset 0 8px 18px -8px rgba(255, 255, 255, 0.56), inset 0 -10px 18px -10px rgba(15, 30, 50, 0.10);
   --liquid-orb: radial-gradient(circle at 32% 28%, #ffffff 0%, #f1f5f9 62%, #cbd5e1 100%);
-  --liquid-shadow: 0 10px 28px -6px rgba(15, 30, 50, 0.20), 0 2px 8px rgba(15, 30, 50, 0.10);
   --scrim: rgba(15, 30, 50, 0.38);
   --line: rgba(15, 40, 70, 0.14);
   --line-strong: rgba(15, 40, 70, 0.28);
   --text-primary: #0f172a;
   --text-secondary: #334155;
   --text-muted: #526378;
-  --accent: #2563eb;
+  --accent: #03678c;
   --accent-strong: #1d4ed8;
   --accent-soft: rgba(37, 99, 235, 0.12);
   --accent-line: rgba(37, 99, 235, 0.55);

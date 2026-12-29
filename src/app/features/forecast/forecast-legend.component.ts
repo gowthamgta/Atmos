@@ -31,7 +31,7 @@ export function shortUnit(unit: string): string {
   imports: [IconComponent],
   template: `
     @if (state.activeLayer(); as layer) {
-      <div class="legend" role="group" [attr.aria-label]="layer.label + ' colour scale in ' + unitLabel() + (state.level() === 'surface' ? '' : ' at ' + state.level() + ' hPa')">
+      <div class="legend" role="group" [attr.aria-label]="layer.label + ' colour scale in ' + unitLabel()">
         <div class="bar" [style.background]="gradient()" [title]="guideTooltip()">
           <button type="button" class="unit" [disabled]="!choices()" (click)="cycle()" [attr.aria-label]="choices() ? 'Unit: ' + unitLabel() + '. Change unit' : 'Unit: ' + unitLabel()" [title]="choices() ? 'Click to change the unit' : layer.unit">
             {{ unitLabel() }}

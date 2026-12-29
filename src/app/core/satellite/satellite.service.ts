@@ -19,6 +19,10 @@ export interface SatelliteFrame {
 
 const STEP_MS = 1100;
 const HOLD_MS = 1800;
+// Bound the initial load even if a fetch stalls or a worker never responds.
+const SATELLITE_TIMEOUT_MS = 25_000;
+const satelliteSignal = () => typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+  ? AbortSignal.timeout(SATELLITE_TIMEOUT_MS) : undefined;
 const CHECK_MS = 2 * 60_000;
 /** Frames newer than this use full 1 km resolution (larger screens, plus the newest 20 min on phones). */
 const FULL_DETAIL_MS = 60 * 60_000;
@@ -206,7 +210,7 @@ export class SatelliteService implements OnDestroy {
     if (this.frames().length === 0) this.loading.set(true);
     this.failed.set(false);
     try {
-      const res = await fetch(`${base}index.json?t=${Date.now()}`, { cache: 'no-cache' });
+      const res = await fetch(`${base}index.json?t=${Date.now()}`, { cache: 'no-cache', signal: satelliteSignal() });
       if (token !== this.loadToken) return;
       if (!res.ok) throw new Error(String(res.status));
       const index = (await res.json()) as OwnIndex;
@@ -274,7 +278,7 @@ export class SatelliteService implements OnDestroy {
       const url = base + it.file;
       let p = this.ownRgb.get(url);
       if (!p) {
-        p = fetch(url)
+        p = fetch(url, { signal: satelliteSignal() })
           .then(r => (r.ok ? r.blob() : null))
           .then(blob => (blob ? this.process(blob) : null))
           .then(res => res && {
@@ -293,16 +297,21 @@ export class SatelliteService implements OnDestroy {
     const publish = async (): Promise<void> => {
       const built = (await Promise.all(items.map(it => (this.ownRgb.has(base + it.file) ? build(it) : Promise.resolve(null))))).filter((f): f is SatelliteFrame => !!f);
       if (token !== this.loadToken || this.source() !== 'rgb' || this.ownSatellite() !== satellite) return;
+      if (!built.length) return; // Keep a usable previous frame during a failed refresh.
+      this.loading.set(false);
       this.setLoop(built, following);
       void this.updateFlows(built);
     };
     await build(items[items.length - 1]);
+    if (token !== this.loadToken) return;
     await publish();
     for (let i = items.length - 2; i >= 0; i -= 3) {
       await Promise.all(items.slice(Math.max(0, i - 2), i + 1).map(build));
       if (token !== this.loadToken) return;
       await publish();
     }
+    if (token !== this.loadToken) return;
+    if (!this.frames().length) this.failed.set(true);
     const keep = new Set(items.map(it => base + it.file));
     for (const [url, p] of this.ownRgb) {
       if (keep.has(url) || !url.startsWith(base)) continue;
@@ -346,7 +355,14 @@ export class SatelliteService implements OnDestroy {
     const worker = this.workers[this.turn++ % this.workers.length];
     const id = this.nextRequest++;
     return new Promise(resolve => {
-      this.pending.set(id, r => resolve('png' in r ? { url: URL.createObjectURL(r.png), motion: r.motion } : null));
+      const timeout = setTimeout(() => {
+        this.pending.delete(id);
+        resolve(null);
+      }, SATELLITE_TIMEOUT_MS);
+      this.pending.set(id, r => {
+        clearTimeout(timeout);
+        resolve('png' in r ? { url: URL.createObjectURL(r.png), motion: r.motion } : null);
+      });
       worker.postMessage({ id, picture } satisfies SatelliteWorkerRequest);
     });
   }

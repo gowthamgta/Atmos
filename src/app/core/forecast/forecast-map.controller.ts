@@ -282,7 +282,10 @@ export class ForecastMapController {
     const time = this.state.timeMs();
     const validTimes = this.catalog.validTimes();
     if (!layer) return;
+    // Invalidate even on early returns, including turning a layer off mid-fetch.
+    const my = ++this.token;
     if (!def) {
+      this.shownLayerKey = '';
       layer.setLayer(null);
       return;
     }
@@ -297,18 +300,29 @@ export class ForecastMapController {
     layer.setRelief(relief);
     layer.setLite(isPhone() || this.lowPower.lowPower());
     if (!manifest || time === null || validTimes.length === 0) {
+      this.shownLayerKey = '';
       layer.setLayer(null);
       return;
     }
 
+    // Never leave an unrelated field under the newly selected legend.
+    // Retain the current picture during same-field timeline scrubbing.
+    const prefix = `${manifest.model}/${manifest.run}`;
+    const defKey = `${prefix}.${manifest.build ?? ''}|${def.id}|${def.varId}|${def.varId2 ?? ''}`;
+    if (this.shownLayerKey !== defKey) {
+      layer.setLayer(null);
+      this.shownLayerKey = '';
+    }
     if (consensusLayer) {
-      void this.updateConsensus(layer, def, time, ++this.token);
+      this.shownLayerKey = defKey;
+      void this.updateConsensus(layer, def, time, my);
       return;
     }
     if (rangeLayer) {
       if (this.rainRangeTimer) clearTimeout(this.rainRangeTimer);
       this.rainRangeTimer = null;
-      const rangeToken = ++this.token;
+      this.shownLayerKey = defKey;
+      const rangeToken = my;
       const rangeDefKey = `${manifest.model}/${manifest.run}.${manifest.build ?? ''}|raintot`;
       const rangeCacheKey = `${manifest.model}/${manifest.run}.${manifest.build ?? ''}/raintot-range/${rangeStart}-${rangeEnd}`;
       const runRainRange = () => {
@@ -334,12 +348,9 @@ export class ForecastMapController {
       return;
     }
 
-    const my = ++this.token;
     const { a, b, mix } = bracketSteps(validTimes, time);
     const hA = manifest.steps[a].h;
     const hB = manifest.steps[b].h;
-    const prefix = `${manifest.model}/${manifest.run}`;
-    const defKey = `${prefix}.${manifest.build ?? ''}|${def.id}`;
     const varIds = def.varId2 ? [def.varId, def.varId2] : [def.varId];
     const windVars = this.state.windParticles() ? this.state.windVars() : [];
     const frame = (v: string, h: number, bitmap: ImageBitmap) => ({ key: `${prefix}/${v}/${h}`, bitmap, grid: stepGrid(manifest, h) });
@@ -590,7 +601,7 @@ export class ForecastMapController {
     if (key === this.prefetchedFor) return;
     this.prefetchedFor = key;
     if (this.prefetchOthersTimer) clearTimeout(this.prefetchOthersTimer);
-    const priorityOrder = ['u10', 'v10', 't2m', 'precip', 'cape', 'raintot', 'rh'];
+    const priorityOrder = ['u10', 'v10', 't2m', 'cape', 'raintot', 'rh'];
     const allVars = priorityOrder.filter(v => manifest.vars[v]);
     const prefix = `${manifest.model}/${manifest.run}`;
     const next = (i: number): void => {

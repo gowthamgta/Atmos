@@ -272,7 +272,7 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
     .searchbox { position: relative; flex: none; pointer-events: auto; }
     .search {
       display: flex; align-items: center; gap: var(--sp-2); height: var(--hit); padding: 0 4px 0 14px;
-      border-radius: calc(var(--hit) / 2);
+      border-radius: 12px;
       background: var(--liquid-bg);
       backdrop-filter: var(--liquid-blur);
       -webkit-backdrop-filter: var(--liquid-blur);
@@ -283,7 +283,7 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
       flex: none;
       transition: border-color var(--t-fast), box-shadow var(--t-fast);
     }
-    .search.open { border-radius: 18px 18px 0 0; }
+    .search.open { border-radius: 12px 12px 0 0; }
     .input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: var(--fs-xl); font-weight: var(--fw-normal); text-overflow: ellipsis; text-shadow: var(--text-halo); }
     .input::placeholder { color: var(--text-secondary); }
     .search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 2px var(--accent-soft), var(--liquid-specular), var(--liquid-shadow); }
@@ -321,7 +321,7 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
     }
     .card.collapsed {
       padding: 6px 8px 6px 14px;
-      border-radius: 26px;
+      border-radius: 16px;
       overflow: hidden;
     }
     .card-head { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-1); }
@@ -347,7 +347,7 @@ export function formatTempDelta(deltaC: number, unit: 'C' | 'F'): string {
     .mini-btn app-icon { transition: transform var(--t-fast); }
 
     .now { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
-    .temp { font-size: 44px; font-weight: 300; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .temp { font-size: 44px; font-weight: 500; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
     .sky { color: var(--accent-strong); }
     .facts { display: flex; flex-direction: column; gap: 1px; margin-left: var(--sp-1); font-size: var(--fs-s); color: var(--text-secondary); min-width: 0; }
     .facts span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
